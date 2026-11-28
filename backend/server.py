@@ -3533,15 +3533,19 @@ async def _execute_trade(*, user_id, symbol, side, usdt_amount=None, quantity=No
             raise _TradeError(400, "No position to sell")
         qty = min(qty, bot.get("position_qty", 0.0))
         avg = float(bot.get("avg_price", 0.0) or 0.0)
-        # Safety: refuse to sell if the bot doc has a corrupt/zero avg price.
-        # Otherwise `profit = proceeds - qty*0` would spike ROI to ~∞%.
-        if avg <= 0:
+        # Cost basis for THIS sell: a sub-position passes its OWN entry (cost_basis);
+        # a whole-position sell has none and falls back to the bot's blended avg.
+        _cb = float(cost_basis) if (cost_basis and cost_basis > 0) else avg
+        # Safety: refuse to sell only when we have NO valid cost reference at all.
+        # Otherwise `profit = proceeds - qty*0` would spike ROI to ~∞%. (A sub-sell
+        # with a valid cost_basis is fine even if the bot's blended avg is 0.)
+        if _cb <= 0:
             raise _TradeError(400, "Bot has no valid average price — refresh or restart the bot")
         proceeds = qty * price
-        cost = qty * (cost_basis if (cost_basis and cost_basis > 0) else avg)
+        cost = qty * _cb
         profit = proceeds - cost
         remaining_qty = bot.get("position_qty", 0.0) - qty
-        remaining_amt = remaining_qty * avg
+        remaining_amt = remaining_qty * (avg if avg > 0 else _cb)
         new_wallet = wallet + proceeds
         reset = remaining_qty == 0
         update_set = {
@@ -3629,6 +3633,22 @@ async def _bot_tick(bot: dict):
     mc_count = int(bot.get("margin_call_count", 0) or 0)
     mc_limit = int(bot.get("margin_call_limit", 10) or 10)
     sub_positions = list(bot.get("sub_positions") or [])
+    # SELF-HEAL position counter drift: on a REAL exchange, lot-size rounding on
+    # each sub sell can slowly shrink the internal `position_qty` counter below the
+    # coins we actually still hold (the holding sub-positions). If it drifts to ~0,
+    # the `if position_qty == 0` branch below would treat the bot as FLAT and
+    # `return` BEFORE the sub-position engine runs — so profitable subs (e.g. C10)
+    # never book. Fix: never let position_qty sit below the sum of holding sub qtys.
+    _holding_subs_qty = sum(
+        float(sp.get("qty", 0) or 0)
+        for sp in sub_positions
+        if str(sp.get("state", "holding") or "holding") == "holding" and float(sp.get("qty", 0) or 0) > 0)
+    if _holding_subs_qty > position_qty + 1e-12:
+        position_qty = _holding_subs_qty
+        await db.bots.update_one(
+            {"user_id": user_id, "symbol": symbol},
+            {"$set": {"position_qty": position_qty}})
+        logger.info(f"bot {symbol}: position_qty healed up to {position_qty} (holding subs)")
     tp_ratio = float(bot.get("whole_take_profit_ratio", 1.5) or 1.5)
     tp_callback = float(bot.get("whole_take_profit_callback", 0.3) or 0.3)
     dca_callback = float(bot.get("buy_in_callback", 0.25) or 0.25)
