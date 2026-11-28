@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, BookOpen, ChevronRight, CalendarDays, MoreVertical, ArrowRight, ArrowLeft, RefreshCw, Send, TrendingUp, Database, HelpCircle, Link2, Layers, Target, CheckCircle2, Clock, X } from "lucide-react";
+import { Plus, BookOpen, ChevronRight, CalendarDays, MoreVertical, ArrowRight, ArrowLeft, RefreshCw, Send, TrendingUp, Database, HelpCircle, Link2, Layers, Target, CheckCircle2, Clock, X, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import api from "@/lib/api";
 import { fmtNum } from "@/lib/format";
@@ -486,6 +486,14 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
             <TrendingUp size={12} className="shrink-0" style={{ color: "var(--good)" }} />
             <span style={{ color: "var(--text-mute)" }}>
               Riding peak <span className="font-black" style={{ color: "var(--ink)" }}>${fmtPrice(lv.peak)}</span> ↑ — sells on a {fmtNum(data?.whole_take_profit_callback || 0, 2)}% dip, ≈ <span className="font-black tabular-nums" style={{ color: "var(--good)" }}>${fmtPrice(lv.trail_sell_price)}</span>
+            </span>
+          </div>
+        )}
+        {lv.block_reason && (
+          <div className="mt-2 rounded-lg px-2 py-1.5 flex items-center gap-1.5 text-[9.5px] font-bold leading-snug" style={{ background: "rgba(239,68,68,0.1)", border: "1px solid rgba(239,68,68,0.35)" }} data-testid={`sbm-block-${lv.level}`}>
+            <AlertTriangle size={12} className="shrink-0" style={{ color: "var(--bad)" }} />
+            <span style={{ color: "var(--bad)" }}>
+              Sell blocked — {lv.block_reason}
             </span>
           </div>
         )}

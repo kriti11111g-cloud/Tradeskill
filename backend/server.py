@@ -1681,6 +1681,7 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0) -> list:
         cycles = 0
         sub_state = ""
         sub_peak = 0.0
+        sub_block = ""
         if rec:
             entry = float(rec.get("buy_price", entry) or entry)
             qty = float(rec.get("qty", 0) or 0)
@@ -1689,6 +1690,7 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0) -> list:
             cycles = int(rec.get("cycles", 0) or 0)
             sub_state = str(rec.get("state", "") or "")
             sub_peak = float(rec.get("peak", 0) or 0)
+            sub_block = str(rec.get("block_reason", "") or "")
         else:
             qty = (amt / entry) if entry > 0 else 0.0
         # TP target is ALWAYS entry + take-profit% so the price matches the "+X%" label.
@@ -1714,6 +1716,7 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0) -> list:
             "peak": round(sub_peak, 8) if sub_peak > 0 else 0,
             "trailing": trailing,
             "trail_sell_price": trail_sell_price,
+            "block_reason": sub_block,
         })
         if entry > 0 and not disabled:
             price = entry   # only real rungs move the ladder down
@@ -3741,9 +3744,10 @@ async def _bot_tick(bot: dict):
                 sp_peak = float(sp.get("peak", 0) or 0)
                 if price >= sp_tp and price > sp_peak:
                     sp["peak"] = price; sp_peak = price; changed = True  # ride up
-                if sp_peak > 0 and position_qty > 0 and can_sell:
+                if sp_peak > 0:
                     pull = sp_peak * (1 - tp_callback / 100.0)
-                    if price <= pull and price > sp_entry:
+                    want_sell = price <= pull and price > sp_entry
+                    if want_sell and position_qty > 0 and can_sell:
                         try:
                             await _execute_trade(user_id=user_id, symbol=symbol, side="SELL",
                                                  quantity=min(sp_qty, position_qty), source="bot",
@@ -3751,6 +3755,7 @@ async def _bot_tick(bot: dict):
                             position_qty = max(0.0, position_qty - sp_qty)
                             sp["state"] = "flat"; sp["qty"] = 0.0; sp["reentry_low"] = 0.0; sp["peak"] = 0.0
                             sp["cycles"] = int(sp.get("cycles", 0)) + 1
+                            sp.pop("block_reason", None)
                             await db.bot_events.insert_one({
                                 "id": str(uuid.uuid4()), "user_id": user_id, "symbol": symbol,
                                 "kind": "sub_position_tp", "call": sp_call, "qty": sp_qty,
@@ -3759,7 +3764,34 @@ async def _bot_tick(bot: dict):
                             logger.info(f"bot {symbol}: SUB C{sp_call} scalp #{sp['cycles']} sold {sp_qty} at {price} (peak {sp_peak}, +{sp_pct}% armed)")
                             changed = True; acted = True
                         except _TradeError as e:
-                            logger.warning(f"bot {symbol}: sub C{sp_call} scalp sell failed: {e.msg}")
+                            # Exchange rejected the sell (dust / min-notional / balance).
+                            # Record WHY so it is visible on the card (no log-diving).
+                            sp["block_reason"] = f"exchange reject: {e.msg}"; changed = True
+                            await db.bot_events.insert_one({
+                                "id": str(uuid.uuid4()), "user_id": user_id, "symbol": symbol,
+                                "kind": "sub_sell_blocked", "call": sp_call, "qty": min(sp_qty, position_qty),
+                                "buy_price": sp_entry, "peak": sp_peak, "price": price,
+                                "reason": f"exchange reject: {e.msg}", "created_at": iso(now_utc())})
+                            logger.warning(f"bot {symbol}: SUB C{sp_call} scalp sell FAILED at {price} "
+                                           f"(peak {sp_peak}, pull {pull}, qty {min(sp_qty, position_qty)}): {e.msg}")
+                    elif want_sell:
+                        # Armed + pulled back past the callback, but an INTERNAL gate
+                        # blocked the sell (not the exchange). Record the exact reason.
+                        reason = (f"position counter drift (position_qty={position_qty:.6f}, sub_qty={sp_qty:.6f})"
+                                  if position_qty <= 0 else f"no fuel (can_sell={can_sell})")
+                        if sp.get("block_reason") != reason:
+                            sp["block_reason"] = reason; changed = True
+                            await db.bot_events.insert_one({
+                                "id": str(uuid.uuid4()), "user_id": user_id, "symbol": symbol,
+                                "kind": "sub_sell_blocked", "call": sp_call, "qty": sp_qty,
+                                "buy_price": sp_entry, "peak": sp_peak, "price": price,
+                                "reason": reason, "created_at": iso(now_utc())})
+                        logger.warning(f"bot {symbol}: SUB C{sp_call} trailing-sell BLOCKED at {price} "
+                                       f"(peak {sp_peak}, pull {pull}, entry {sp_entry}): "
+                                       f"position_qty={position_qty}, can_sell={can_sell}")
+                    else:
+                        if sp.get("block_reason"):
+                            sp.pop("block_reason", None); changed = True
                 remaining.append(sp); continue
 
             # 3) FLAT → wait for green signal, then re-buy (recycle the band)

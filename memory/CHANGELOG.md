@@ -196,3 +196,10 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - Bug: Revenue "Global-:V{n}" tabs (meant for Global Royalty/POOL income) also included team_commission (differential), whose level came from genealogy DEPTH (· L{n}). A high-rank (V10) user's deep-downline differential landed in the V10 bucket as "Commission Difference".
 - Fix: Global V{n} tabs + backend global_{level} summary now count ONLY royalty_income (pool) for that level. Differential commissions remain under the "Trading Commission" tab.
 - Files: Revenue.jsx (rows filter), server.py /revenue/income (bucket). Verified preview: global buckets now pool-only (global_2 royalty).
+
+## 2026-11-28 — Diagnostic: SBM sub-position "profit dikhta hai par sell nahi hota" (C10)
+- Report: C10 showed +6.5% → +6% → +4.9% but never sold, despite 0.1% callback. User confirmed fuel wallet = $14.9 (so `can_sell = balance>0` is TRUE — fuel gate was NOT the blocker; earlier guess wrong).
+- Root cause still unconfirmed (no prod DB/log access from preview). Remaining candidates for a holding sub with armed peak + pullback hit: (a) `position_qty` internal counter drift to ≤0 (blocks `position_qty>0` gate while sub still holds), (b) exchange rejecting the sell (dust/min-notional) — previously swallowed as a silent `logger.warning`.
+- Change (ADDITIVE, no trade-behaviour change): in `_bot_tick` sub-loop (branch 2 trailing), compute `want_sell` first; when want_sell but blocked, record exact `sp["block_reason"]` on the sub + write a `sub_sell_blocked` bot_event + WARN log. On successful sell, clear block_reason. `_sub_position_breakdown` now passes `block_reason` through; Trades.jsx SBM card shows a red "Sell blocked — <reason>" banner (data-testid `sbm-block-{level}`).
+- Next: user deploys → reproduces → the C10 card itself shows WHY (drift vs exchange reject). Then ship the precise fix. DO NOT change money-moving sell logic until block_reason confirms the cause.
+- Files: server.py (_bot_tick branch 2, _sub_position_breakdown), Trades.jsx (LevelCard banner + AlertTriangle import). Preview: syntax OK, frontend compiled clean.
