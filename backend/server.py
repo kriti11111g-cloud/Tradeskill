@@ -1669,57 +1669,64 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0) -> list:
         "trailing": False,
         "trail_sell_price": 0,
     })
+    _sub_cb = float(bot.get("whole_take_profit_callback", 0) or 0)
+    # --- INITIAL safety orders (calls 1 .. sbm_start-1): reconstructed, they blend
+    #     into the main average and do NOT sell independently. ---
     price = base
-    for i in range(1, mc_limit + 1):
+    for i in range(1, sbm_start):
         d = drop_at(i)
         disabled = d >= 100.0          # 100% drop = call is OFF (not a real $0 level)
         f = 1 - d / 100.0
         entry = price * f if (price > 0 and not disabled and f > 0) else 0.0
         amt = first_buy * (mult_at(i) if mult_at(i) > 0 else 1.0)
         tp_pct = float(tps[i - 1]) if i - 1 < len(tps) else wtp
-        rec = real_subs.get(i)
-        cycles = 0
-        sub_state = ""
-        sub_peak = 0.0
-        sub_block = ""
-        if rec:
-            entry = float(rec.get("buy_price", entry) or entry)
-            qty = float(rec.get("qty", 0) or 0)
-            amt = float(rec.get("amount", amt) or amt)
-            tp_pct = float(rec.get("tp_pct", tp_pct) or tp_pct)
-            cycles = int(rec.get("cycles", 0) or 0)
-            sub_state = str(rec.get("state", "") or "")
-            sub_peak = float(rec.get("peak", 0) or 0)
-            sub_block = str(rec.get("block_reason", "") or "")
-        else:
-            qty = (amt / entry) if entry > 0 else 0.0
-        # TP target is ALWAYS entry + take-profit% so the price matches the "+X%" label.
-        tp_price = entry * (1 + tp_pct / 100.0) if entry > 0 else 0.0
-        # Trailing sell: once this sub rides a peak above its TP target, the engine
-        # sells only on a tp_callback% red pullback from that peak (not instantly).
-        _sub_cb = float(bot.get("whole_take_profit_callback", 0) or 0)
-        trailing = sub_state == "holding" and sub_peak > 0
-        trail_sell_price = round(sub_peak * (1 - _sub_cb / 100.0), 8) if trailing else 0
+        qty = (amt / entry) if entry > 0 else 0.0
         out.append({
-            "level": i,
-            "filled": i <= mc_count,
-            "is_subbeam": i >= sbm_start,
-            "disabled": disabled,
-            "entry_price": round(entry, 8) if entry > 0 else 0,
-            "qty": round(qty, 6),
-            "amount_usdt": round(amt, 2),
+            "level": i, "filled": i <= mc_count, "is_subbeam": False,
+            "disabled": disabled, "entry_price": round(entry, 8) if entry > 0 else 0,
+            "qty": round(qty, 6), "amount_usdt": round(amt, 2),
             "tp_pct": round(tp_pct, 2),
-            "tp_price": round(tp_price, 8) if tp_price > 0 else 0,
-            "drop_pct": round(d, 2),
-            "cycles": cycles,
-            "sub_state": sub_state,
-            "peak": round(sub_peak, 8) if sub_peak > 0 else 0,
-            "trailing": trailing,
-            "trail_sell_price": trail_sell_price,
-            "block_reason": sub_block,
+            "tp_price": round(entry * (1 + tp_pct / 100.0), 8) if entry > 0 else 0,
+            "drop_pct": round(d, 2), "cycles": 0, "sub_state": "", "peak": 0,
+            "trailing": False, "trail_sell_price": 0, "block_reason": "",
         })
         if entry > 0 and not disabled:
             price = entry   # only real rungs move the ladder down
+
+    # --- SUB-BINS: show ONLY real, actually-open (or waiting) sub-positions,
+    #     RENUMBERED sequentially by price so the user sees a clean, gap-free
+    #     ladder (C{sbm_start}, C{sbm_start+1}, ...) regardless of the raw stored
+    #     `call` numbers. Deepest band (lowest entry) gets the highest number.
+    #     No phantom/projected cards, no renumbering of the stored data itself. ---
+    real_list = [sp for sp in (bot.get("sub_positions") or [])
+                 if float(sp.get("qty", 0) or 0) > 0 or str(sp.get("state", "") or "") in ("holding", "flat")]
+    real_list.sort(key=lambda sp: float(sp.get("entry0") or sp.get("buy_price") or 0), reverse=True)
+    for idx, sp in enumerate(real_list):
+        disp_level = sbm_start + idx
+        entry = float(sp.get("buy_price", 0) or 0)
+        qty = float(sp.get("qty", 0) or 0)
+        amt = float(sp.get("amount", 0) or 0)
+        tp_pct = float(sp.get("tp_pct", wtp) or wtp)
+        sub_state = str(sp.get("state", "") or "")
+        sub_peak = float(sp.get("peak", 0) or 0)
+        sub_block = str(sp.get("block_reason", "") or "")
+        tp_price = entry * (1 + tp_pct / 100.0) if entry > 0 else 0.0
+        trailing = sub_state == "holding" and sub_peak > 0
+        trail_sell_price = round(sub_peak * (1 - _sub_cb / 100.0), 8) if trailing else 0
+        out.append({
+            "level": disp_level,
+            "real_call": int(sp.get("call", disp_level) or disp_level),
+            "filled": True, "is_subbeam": True, "disabled": False,
+            "entry_price": round(entry, 8) if entry > 0 else 0,
+            "qty": round(qty, 6), "amount_usdt": round(amt, 2),
+            "tp_pct": round(tp_pct, 2),
+            "tp_price": round(tp_price, 8) if tp_price > 0 else 0,
+            "drop_pct": 0, "cycles": int(sp.get("cycles", 0) or 0),
+            "sub_state": sub_state,
+            "peak": round(sub_peak, 8) if sub_peak > 0 else 0,
+            "trailing": trailing, "trail_sell_price": trail_sell_price,
+            "block_reason": sub_block,
+        })
     return out
 
 

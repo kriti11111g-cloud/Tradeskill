@@ -288,8 +288,8 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
   const wtp = data?.whole_take_profit_ratio || 0;
   const initSell = initAvg > 0 ? initAvg * (1 + wtp / 100) : 0;
   // Sub-Beam positions only start from `subStart` (5th order). Calls 1..4 only average.
-  const beamFilled = Math.max(0, mcCount - (subStart - 1));
-  const beamTotal = Math.max(0, mcLimit - (subStart - 1));
+  const beamFilled = beamLevels.length;
+  const beamTotal = Math.max(beamLevels.length, Math.max(0, mcLimit - (subStart - 1)));
   const beamActive = hasPos && beamFilled > 0;
   const VIOLET = "#7C3AED";
 
@@ -347,7 +347,7 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
             <div className="text-[10px] font-bold uppercase tracking-wide mt-0.5" style={{ color: "var(--text-mute)" }}>
               {botMode === "oneshot" ? "ONE SHOT" : "CYCLE"} ·{" "}
               <span style={{ color: lv.filled ? (beam ? VIOLET : "var(--good)") : "var(--text-mute)" }}>
-                {lv.filled ? "RUNNING" : "PENDING"}
+                {lv.sub_state === "flat" ? "WAITING RE-BUY" : lv.filled ? "RUNNING" : "PENDING"}
               </span>
             </div>
           </div>

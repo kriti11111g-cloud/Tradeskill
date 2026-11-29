@@ -1,3 +1,12 @@
+## 2026-11-29 — FIX: SBM sub-bins display — clean sequential renumber (no phantom cards)
+- Report (user, live Binance bot): stored subs were C4, C11, C12, C13 (gaps) with C5–C10 missing; trade screen showed PHANTOM "profit" cards (C8/C9/C10 reconstructed from the geometric ladder) that could never sell because no real position existed. User wanted each sub-bin persistent & shown as a clean gap-free ladder; a sub that books should re-buy the SAME number, a new number only on a deeper drop.
+- Diagnosis (prod DB, user-run scripts): bot mc_count=13, avg 739.09, position_qty healthy (heal working), block=None everywhere. Only 4 real holding subs (C4/C11/C12/C13, entries 739.71/736.75/732.19/723.17), all underwater vs ~720 live → correctly holding. Historical sub_position_tp events (C5/C6/C7 @ 705–758) prove the trailing rule works. The "C8/C9/C10 profit that never sold" was purely the reconstructed/phantom display.
+- FIX (display-only, SAFE — no DB migration, no engine/money change): _sub_position_breakdown now emits the sub-bin section from REAL stored sub_positions ONLY (state holding/flat or qty>0), sorted by entry price descending, RENUMBERED sequentially from sub_position_start (C4, C5, C6…). Carries real_call for action mapping. Initial orders (<sbm_start) still reconstructed & blended. No phantom cards. Fixes the existing bot instantly (computed live).
+- Frontend (Trades.jsx): beamFilled = real sub count; flat subs show "WAITING RE-BUY". SBM card SELL NOW is no-op (display) so renumber is risk-free.
+- VERIFIED (preview): synthetic bot gapped subs C4/C11/C12/C13 → display C4/C5/C6/C7 (gap-free, descending), real_call preserved. Syntax OK, frontend compiled clean.
+- NOTE: engine "never wipe sub-bins on whole-position TP" NOT changed (optional future); user said future behaviour is fine, only wanted existing display cleaned.
+
+
 
 ## 2026-06 — Perceived speed / instant navigation
 - Added `src/lib/useCachedState.js`: drop-in useState replacement that persists to localStorage (stale-while-revalidate). Pages now paint last-known data instantly on tap, fresh data loads in background.
