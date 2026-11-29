@@ -288,8 +288,8 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
   const wtp = data?.whole_take_profit_ratio || 0;
   const initSell = initAvg > 0 ? initAvg * (1 + wtp / 100) : 0;
   // Sub-Beam positions only start from `subStart` (5th order). Calls 1..4 only average.
-  const beamFilled = beamLevels.length;
-  const beamTotal = Math.max(beamLevels.length, Math.max(0, mcLimit - (subStart - 1)));
+  const beamFilled = beamLevels.filter((l) => l.sub_state === "holding").length;
+  const beamTotal = Math.max(beamFilled, beamLevels.length, Math.max(0, mcLimit - (subStart - 1)));
   const beamActive = hasPos && beamFilled > 0;
   const VIOLET = "#7C3AED";
 
@@ -605,7 +605,10 @@ function BotRow({ bot, onDone }) {
   // Calls 1-4 just build the average, so SBM must NOT show active for them.
   const sbmCount = bot.margin_call_count || 0;
   const sbmLimit = bot.margin_call_limit || 0;
-  const sbmBeamCount = Math.max(0, sbmCount - (SBM_START - 1));
+  // Active sub-bins = sub-positions CURRENTLY holding a position (raw sub_positions
+  // is present in the /bots list response; sub_positions_detail is not).
+  // Buy -> +1, target-hit sell (goes flat) -> -1.
+  const sbmBeamCount = (bot.sub_positions || []).filter((sp) => sp.state === "holding" && (sp.qty || 0) > 0).length;
   const sbmActive = hasPos && sbmBeamCount > 0;
 
   // Prefetch SBM detail into cache on mount so the modal opens instantly.

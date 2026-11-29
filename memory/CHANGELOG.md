@@ -1,3 +1,9 @@
+## 2026-11-29 — FIX: main-card SBM badge count = real active (holding) sub-bins
+- Report: main Trade card showed "SBM 10" (from mc_count ladder: mc_count - (SBM_START-1)) while only 4 sub-positions were actually holding. User wants the badge to reflect REAL active subs and be dynamic (buy +1, target-hit sell -1).
+- FIX (frontend only): main card `sbmBeamCount` now = `bot.sub_positions.filter(state==="holding" && qty>0).length` (raw sub_positions IS in the /bots list response; sub_positions_detail is NOT). Modal `beamFilled` = beamLevels.filter(sub_state==="holding").length. Badges at Trades.jsx ~L691 (pill) & ~L792 (button) both use sbmBeamCount. SBM_START const now unused (harmless).
+- Verified: frontend compiled clean. User's bot (4 holding subs) → badge shows 4. Deploy = frontend rebuild + nginx reload.
+
+
 ## 2026-11-29 — FIX: SBM sub-bins display — clean sequential renumber (no phantom cards)
 - Report (user, live Binance bot): stored subs were C4, C11, C12, C13 (gaps) with C5–C10 missing; trade screen showed PHANTOM "profit" cards (C8/C9/C10 reconstructed from the geometric ladder) that could never sell because no real position existed. User wanted each sub-bin persistent & shown as a clean gap-free ladder; a sub that books should re-buy the SAME number, a new number only on a deeper drop.
 - Diagnosis (prod DB, user-run scripts): bot mc_count=13, avg 739.09, position_qty healthy (heal working), block=None everywhere. Only 4 real holding subs (C4/C11/C12/C13, entries 739.71/736.75/732.19/723.17), all underwater vs ~720 live → correctly holding. Historical sub_position_tp events (C5/C6/C7 @ 705–758) prove the trailing rule works. The "C8/C9/C10 profit that never sold" was purely the reconstructed/phantom display.
