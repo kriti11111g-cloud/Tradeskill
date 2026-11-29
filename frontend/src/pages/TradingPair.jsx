@@ -103,6 +103,15 @@ export default function TradingPair() {
   const ladder = bot.dca_ladder || [];
   const anchor = bot.avg_price > 0 ? bot.avg_price : price;
   const nextDrop = (bot.margin_config || [])[Math.min(mcCount, (bot.margin_config || []).length - 1)]?.drop ?? 0;
+  // LIVE depth: how many safety orders are CURRENTLY held right now (not the
+  // cumulative counter). = initial blended calls (1..sbm_start-1) + active sub-bins.
+  // When price recovers and sub-bins sell/release, this DROPS and those calls
+  // show as "Re-arming" (available again), with "Left" going up.
+  const sbmStart = parseInt(bot.sub_position_start || 5, 10);
+  const holdingSubs = (bot.sub_positions_detail || []).filter((l) => l.is_subbeam).length;
+  const hasAnyPos = (bot.position_qty || 0) > 0 || mcCount > 0;
+  const heldDepth = hasAnyPos ? Math.min(mcCount, Math.max(0, (sbmStart - 1) + holdingSubs)) : 0;
+  const rearmCount = Math.max(0, mcCount - heldDepth);
 
   const doRefresh = async () => {
     setSpinning(true);
@@ -255,13 +264,13 @@ export default function TradingPair() {
               <div className="font-display font-black text-[16px]" style={{ color: "var(--ink)" }}>Auto-Trigger Ladder</div>
             </div>
             <div className="text-[12px] font-black tabular-nums" style={{ color: "var(--lp-blue)" }} data-testid="lp-ladder-count">
-              {mcLimit} Call · {Math.max(0, mcLimit - mcCount)} Left
+              {mcLimit} Call · {Math.max(0, mcLimit - heldDepth)} Left
             </div>
           </div>
 
           {/* Call cards */}
           <div className="space-y-1.5">
-            {Array.from({ length: mcCount }, (_, i) => (
+            {Array.from({ length: heldDepth }, (_, i) => (
               <div key={`used-${i}`} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 min-h-[46px] opacity-55" style={{ background: "var(--surface-3)", border: "1px solid var(--border)" }} data-testid={`lp-call-used-${i + 1}`}>
                 <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: "linear-gradient(135deg,#94A3B8,#64748B)" }}>C{i + 1}</div>
                 <div className="flex-1 min-w-0">
@@ -270,6 +279,18 @@ export default function TradingPair() {
                 </div>
               </div>
             ))}
+            {Array.from({ length: rearmCount }, (_, i) => {
+              const cn = heldDepth + i + 1;
+              return (
+                <div key={`rearm-${cn}`} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 min-h-[46px]" style={{ background: "rgba(22,163,74,0.08)", border: "1px solid rgba(22,163,74,0.35)" }} data-testid={`lp-call-rearm-${cn}`}>
+                  <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: "linear-gradient(135deg,#22C55E,#16A34A)" }}>C{cn}</div>
+                  <div className="flex-1 min-w-0">
+                    <div className="text-[10px] font-black leading-tight" style={{ color: "#16A34A" }}>Re-armed · Active</div>
+                    <div className="text-[9px] font-semibold" style={{ color: "var(--text-mute)" }}>Profit booked — will re-buy on next dip</div>
+                  </div>
+                </div>
+              );
+            })}
             {ladder.map((lvl) => {
               const dist = price > 0 && lvl.trigger_price > 0 ? ((price - lvl.trigger_price) / lvl.trigger_price) * 100 : 0;
               const dropFromAnchor = anchor > 0 ? (1 - lvl.trigger_price / anchor) * 100 : lvl.drop_pct;
