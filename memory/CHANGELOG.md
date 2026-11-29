@@ -1,3 +1,11 @@
+## 2026-11-29 — FIX: SBM modal count now matches badge (holding-only, no flat clutter)
+- Report: SBM badge showed 8 (holding) but the modal/detail listed 12-13 because flat (sold, waiting-to-rebuy) subs were included as cards. User wants both to show the SAME active count (8); flat ones should re-activate via recycle, not pile up in the view.
+- FIX (backend _sub_position_breakdown): sub-bin section now includes ONLY state=="holding" && qty>0 subs (flat excluded), still renumbered sequentially by price (C{sbm_start}…). So badge == modal count == number of cards. When a flat sub re-buys (engine recycle on green bounce), it re-appears as active (+1); a holding sub that sells drops off (-1).
+- Verified (preview): synthetic bot with mixed holding+flat → breakdown returns only the 4 holding subs as C4/C5/C6/C7. Syntax OK.
+- Deploy: backend restart (+ frontend rebuild for the earlier SBM-badge change if not yet deployed).
+- PENDING (user-confirmed, separate): Auto-Trigger Ladder (TradingPair.jsx) live re-arm display — show sold calls as "Re-arming/Available" green + "Left" count up. Not yet implemented.
+
+
 ## 2026-11-29 — FIX: main-card SBM badge count = real active (holding) sub-bins
 - Report: main Trade card showed "SBM 10" (from mc_count ladder: mc_count - (SBM_START-1)) while only 4 sub-positions were actually holding. User wants the badge to reflect REAL active subs and be dynamic (buy +1, target-hit sell -1).
 - FIX (frontend only): main card `sbmBeamCount` now = `bot.sub_positions.filter(state==="holding" && qty>0).length` (raw sub_positions IS in the /bots list response; sub_positions_detail is NOT). Modal `beamFilled` = beamLevels.filter(sub_state==="holding").length. Badges at Trades.jsx ~L691 (pill) & ~L792 (button) both use sbmBeamCount. SBM_START const now unused (harmless).

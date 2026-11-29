@@ -1693,13 +1693,12 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0) -> list:
         if entry > 0 and not disabled:
             price = entry   # only real rungs move the ladder down
 
-    # --- SUB-BINS: show ONLY real, actually-open (or waiting) sub-positions,
-    #     RENUMBERED sequentially by price so the user sees a clean, gap-free
-    #     ladder (C{sbm_start}, C{sbm_start+1}, ...) regardless of the raw stored
-    #     `call` numbers. Deepest band (lowest entry) gets the highest number.
-    #     No phantom/projected cards, no renumbering of the stored data itself. ---
+    # --- SUB-BINS: show ONLY the CURRENTLY-ACTIVE (holding) sub-positions,
+    #     RENUMBERED sequentially by price so the count matches the SBM badge
+    #     exactly (buy -> +1, target-hit sell -> -1). Flat (sold, waiting to re-buy)
+    #     records are NOT shown — when a flat sub re-buys it re-appears as active. ---
     real_list = [sp for sp in (bot.get("sub_positions") or [])
-                 if float(sp.get("qty", 0) or 0) > 0 or str(sp.get("state", "") or "") in ("holding", "flat")]
+                 if str(sp.get("state", "") or "") == "holding" and float(sp.get("qty", 0) or 0) > 0]
     real_list.sort(key=lambda sp: float(sp.get("entry0") or sp.get("buy_price") or 0), reverse=True)
     for idx, sp in enumerate(real_list):
         disp_level = sbm_start + idx
