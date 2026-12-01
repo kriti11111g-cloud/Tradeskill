@@ -4136,12 +4136,22 @@ async def revenue_income(date: Optional[str] = None, user: dict = Depends(get_cu
         trend[d] = trend.get(d, 0.0) + h["amount"]
 
     days = [((now_utc() + IST_OFFSET) - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(29, -1, -1)]
+    # Default (no date filter): NEVER let high-volume commission/royalty records
+    # starve the trading-profit history. Keep ALL trading-profit (SELL) entries
+    # across every date, and cap only the other high-volume categories.
+    if date:
+        out_history = history
+    else:
+        profit_h = [h for h in history if h["category"] == "trading_profit"]
+        other_h = [h for h in history if h["category"] != "trading_profit"]
+        out_history = profit_h + other_h[:400]
+        out_history.sort(key=lambda x: x["created_at"] or "", reverse=True)
     return {
         "all": {"today": round(all_today, 4), "total": round(all_total, 4)},
         "categories": {k: {"today": round(v["today"], 4), "total": round(v["total"], 4)}
                        for k, v in cats.items()},
         "trend": [{"date": d, "total": round(trend.get(d, 0.0), 4)} for d in days],
-        "history": history if date else history[:400],
+        "history": out_history,
         "date": date or "",
     }
 
