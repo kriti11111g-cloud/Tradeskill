@@ -4052,108 +4052,193 @@ async def list_transactions(
 
 
 # ==== Revenue ====
-@api.get("/revenue/income")
-async def revenue_income(date: Optional[str] = None, user: dict = Depends(get_current_user)):
-    uid = user["id"]
-    kinds = ["team_commission", "direct_bonus", "activation_difference", "support_income", "social_bonus", "royalty_income", "bonanza"]
-    # Optional single-day filter (IST day → UTC range). Lets the user open ANY past
-    # day's full history without the 400-record cap starving older days.
-    day_q = {}
-    if date:
+INCOME_KINDS = ["team_commission", "direct_bonus", "activation_difference",
+                "support_income", "social_bonus", "royalty_income", "bonanza"]
+
+
+def _income_cat_of(t):
+    k = t["kind"]
+    if k == "direct_bonus":
+        return "direct_income", None
+    if k == "activation_difference":
+        return "bot_difference", None
+    if k in ("support_income", "social_bonus"):
+        return "support_income", None
+    if k == "bonanza":
+        return "bonanza", None
+    if k == "royalty_income":
+        m = re.search(r"Level\s*(\d+)", t.get("note") or "")
+        lvl = min(int(m.group(1)), 10) if m else None
+        return "royalty_income", lvl
+    if k == "team_commission":
+        m = re.search(r"· L(\d+)$", t.get("note") or "")
+        lvl = min(int(m.group(1)) if m else 1, 10)
+        return "trading_commission", lvl
+    return "other", None
+
+
+def _income_day_range(date):
+    """IST day 'YYYY-MM-DD' -> ({"$gte":..,"$lt":..}) UTC-ISO window, or {} if blank/invalid."""
+    if not date:
+        return {}
+    try:
+        _ds = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc) - IST_OFFSET
+        return {"$gte": iso(_ds), "$lt": iso(_ds + timedelta(days=1))}
+    except ValueError:
+        return {}
+
+
+def _income_txn_query(tab):
+    """Mongo filter (on bot_transactions) for a category tab. None => this tab has
+    no bot_transaction source (e.g. trading_profit which lives in transactions)."""
+    if tab in (None, "", "all"):
+        return {"kind": {"$in": INCOME_KINDS}}
+    if tab.startswith("global_"):
         try:
-            _ds = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc) - IST_OFFSET
-            day_q = {"created_at": {"$gte": iso(_ds), "$lt": iso(_ds + timedelta(days=1))}}
-        except ValueError:
-            day_q = {}
-    txns = await db.bot_transactions.find(
-        {"user_id": uid, "kind": {"$in": kinds}, "amount": {"$gt": 0}, **day_q},
-        {"_id": 0}).sort("created_at", -1).to_list(5000)
-    sells = await db.transactions.find(
-        {"user_id": uid, "side": "SELL", **day_q},
-        {"_id": 0, "id": 1, "profit": 1, "created_at": 1, "symbol": 1,
-         "quantity": 1, "amount": 1, "binance_order_id": 1, "binance_status": 1, "exchange": 1}).sort("created_at", -1).to_list(5000)
+            n = int(tab.split("_")[1])
+        except (ValueError, IndexError):
+            return None
+        return {"kind": "royalty_income", "note": {"$regex": rf"Level\s*{n}\b"}}
+    return {
+        "trading_commission": {"kind": "team_commission"},
+        "royalty_income": {"kind": "royalty_income"},
+        "direct_income": {"kind": "direct_bonus"},
+        "bot_difference": {"kind": "activation_difference"},
+        "support_income": {"kind": {"$in": ["support_income", "social_bonus"]}},
+        "bonanza": {"kind": "bonanza"},
+    }.get(tab)
 
-    def cat_of(t):
-        k = t["kind"]
-        if k == "direct_bonus":
-            return "direct_income", None
-        if k == "activation_difference":
-            return "bot_difference", None
-        if k in ("support_income", "social_bonus"):
-            return "support_income", None
-        if k == "bonanza":
-            return "bonanza", None
-        if k == "royalty_income":
-            # "Daily royalty - Level 2 - Activation pool" → Global Royalty Level 2
-            m = re.search(r"Level\s*(\d+)", t.get("note") or "")
-            lvl = min(int(m.group(1)), 10) if m else None
-            return "royalty_income", lvl
-        if k == "team_commission":  # team's trading commission (level/rank wise)
-            m = re.search(r"· L(\d+)$", t.get("note") or "")
-            lvl = min(int(m.group(1)) if m else 1, 10)
-            return "trading_commission", lvl
-        return "other", None
 
-    history = []
-    for t in txns:
-        c, lvl = cat_of(t)
-        history.append({"id": t["id"], "category": c, "level": lvl, "amount": t["amount"],
-                        "created_at": t["created_at"], "note": t.get("note", "")})
-    for s in sells:
-        p = float(s.get("profit") or 0.0)
-        if p <= 0:
-            continue
-        history.append({"id": s.get("id") or s["created_at"], "category": "trading_profit",
-                        "level": None, "amount": round(p, 4), "created_at": s["created_at"],
-                        "note": s.get("symbol", ""),
-                        "trade": {
-                            "symbol": s.get("symbol", ""),
-                            "order_id": s.get("binance_order_id") or s.get("id", ""),
-                            "quantity": s.get("quantity"),
-                            "deal_amount": s.get("amount"),
-                            "exchange": s.get("exchange", "binance"),
-                            "status": "Completed",
-                        }})
-    history.sort(key=lambda x: x["created_at"] or "", reverse=True)
+async def _income_summary(uid):
+    """All/category/trend totals via aggregation — accurate & fast for ANY volume
+    (thousands/lakhs of records), since the DB does the grouping, not Python."""
+    _day_expr = {"$cond": [{"$eq": ["$_dt", None]}, None,
+                 {"$dateToString": {"date": "$_dt", "format": "%Y-%m-%d", "timezone": "+05:30"}}]}
+    tp = await db.transactions.aggregate([
+        {"$match": {"user_id": uid, "side": "SELL", "profit": {"$gt": 0}}},
+        {"$addFields": {"_dt": {"$dateFromString": {"dateString": "$created_at", "onError": None, "onNull": None}}}},
+        {"$addFields": {"_day": _day_expr}},
+        {"$group": {"_id": "$_day", "total": {"$sum": "$profit"}}},
+    ]).to_list(10000)
+    bt = await db.bot_transactions.aggregate([
+        {"$match": {"user_id": uid, "kind": {"$in": INCOME_KINDS}, "amount": {"$gt": 0}}},
+        {"$addFields": {
+            "_dt": {"$dateFromString": {"dateString": "$created_at", "onError": None, "onNull": None}},
+            "_lvl": {"$let": {"vars": {"m": {"$regexFind": {"input": {"$ifNull": ["$note", ""]}, "regex": r"Level\s*(\d+)"}}},
+                              "in": {"$cond": [{"$eq": ["$$m", None]}, None,
+                                     {"$toInt": {"$arrayElemAt": ["$$m.captures", 0]}}]}}},
+        }},
+        {"$addFields": {"_day": _day_expr}},
+        {"$group": {"_id": {"kind": "$kind", "lvl": "$_lvl", "day": "$_day"}, "total": {"$sum": "$amount"}}},
+    ]).to_list(50000)
 
     today_str = ist_today()
     cats, trend = {}, {}
     all_today = all_total = 0.0
-    for h in history:
-        d = ist_date(h["created_at"])
-        is_today = d == today_str
-        all_total += h["amount"]
-        if is_today:
-            all_today += h["amount"]
-        buckets = [h["category"]]
-        if h.get("level") and h["category"] == "royalty_income":
-            buckets.append(f"global_{h['level']}")
-        for b in buckets:
-            cc = cats.setdefault(b, {"today": 0.0, "total": 0.0})
-            cc["total"] += h["amount"]
-            if is_today:
-                cc["today"] += h["amount"]
-        trend[d] = trend.get(d, 0.0) + h["amount"]
+
+    def add_cat(name, day, amt):
+        c = cats.setdefault(name, {"today": 0.0, "total": 0.0})
+        c["total"] += amt
+        if day == today_str:
+            c["today"] += amt
+
+    for g in tp:
+        day = g["_id"]
+        amt = g["total"] or 0.0
+        add_cat("trading_profit", day, amt)
+        trend[day] = trend.get(day, 0.0) + amt
+        all_total += amt
+        if day == today_str:
+            all_today += amt
+
+    kind_to_cat = {"direct_bonus": "direct_income", "activation_difference": "bot_difference",
+                   "support_income": "support_income", "social_bonus": "support_income",
+                   "bonanza": "bonanza", "royalty_income": "royalty_income",
+                   "team_commission": "trading_commission"}
+    for g in bt:
+        k = g["_id"]["kind"]
+        lvl = g["_id"]["lvl"]
+        day = g["_id"]["day"]
+        amt = g["total"] or 0.0
+        add_cat(kind_to_cat.get(k, "other"), day, amt)
+        if k == "royalty_income" and lvl and 2 <= lvl <= 10:
+            add_cat(f"global_{lvl}", day, amt)
+        trend[day] = trend.get(day, 0.0) + amt
+        all_total += amt
+        if day == today_str:
+            all_today += amt
 
     days = [((now_utc() + IST_OFFSET) - timedelta(days=i)).strftime("%Y-%m-%d") for i in range(29, -1, -1)]
-    # Default (no date filter): NEVER let high-volume commission/royalty records
-    # starve the trading-profit history. Keep ALL trading-profit (SELL) entries
-    # across every date, and cap only the other high-volume categories.
-    if date:
-        out_history = history
-    else:
-        profit_h = [h for h in history if h["category"] == "trading_profit"]
-        other_h = [h for h in history if h["category"] != "trading_profit"]
-        out_history = profit_h + other_h[:400]
-        out_history.sort(key=lambda x: x["created_at"] or "", reverse=True)
     return {
         "all": {"today": round(all_today, 4), "total": round(all_total, 4)},
         "categories": {k: {"today": round(v["today"], 4), "total": round(v["total"], 4)}
                        for k, v in cats.items()},
         "trend": [{"date": d, "total": round(trend.get(d, 0.0), 4)} for d in days],
-        "history": out_history,
-        "date": date or "",
     }
+
+
+async def _income_history_page(uid, tab, date, cursor, limit):
+    """Cursor-paginated income rows (newest first). Nothing is ever dropped — the
+    client keeps calling with the returned `next_cursor` to reach every record,
+    while each page stays small so the app stays smooth even with lakhs of rows."""
+    created = {}
+    dr = _income_day_range(date)
+    if dr:
+        created.update(dr)
+    if cursor:
+        created["$lt"] = cursor
+    cc = {"created_at": created} if created else {}
+
+    want_profit = tab in (None, "", "all", "trading_profit")
+    txn_q = _income_txn_query(tab) if tab in (None, "", "all") or tab not in ("trading_profit",) else None
+    # trading_profit tab has no bot_transaction source
+    if tab == "trading_profit":
+        txn_q = None
+
+    rows = []
+    if want_profit:
+        sells = await db.transactions.find(
+            {"user_id": uid, "side": "SELL", "profit": {"$gt": 0}, **cc},
+            {"_id": 0, "id": 1, "profit": 1, "created_at": 1, "symbol": 1,
+             "quantity": 1, "amount": 1, "binance_order_id": 1, "exchange": 1}
+        ).sort("created_at", -1).to_list(limit + 1)
+        for s in sells:
+            rows.append({"id": s.get("id") or s["created_at"], "category": "trading_profit",
+                         "level": None, "amount": round(float(s.get("profit") or 0.0), 4),
+                         "created_at": s["created_at"], "note": s.get("symbol", ""),
+                         "trade": {"symbol": s.get("symbol", ""),
+                                   "order_id": s.get("binance_order_id") or s.get("id", ""),
+                                   "quantity": s.get("quantity"), "deal_amount": s.get("amount"),
+                                   "exchange": s.get("exchange", "binance"), "status": "Completed"}})
+    if txn_q is not None:
+        txns = await db.bot_transactions.find(
+            {"user_id": uid, "amount": {"$gt": 0}, **txn_q, **cc},
+            {"_id": 0}).sort("created_at", -1).to_list(limit + 1)
+        for t in txns:
+            c, lvl = _income_cat_of(t)
+            rows.append({"id": t["id"], "category": c, "level": lvl, "amount": t["amount"],
+                         "created_at": t["created_at"], "note": t.get("note", "")})
+
+    rows.sort(key=lambda x: x["created_at"] or "", reverse=True)
+    has_more = len(rows) > limit
+    rows = rows[:limit]
+    next_cursor = rows[-1]["created_at"] if (rows and has_more) else None
+    return rows, next_cursor, has_more
+
+
+@api.get("/revenue/income")
+async def revenue_income(tab: Optional[str] = None, date: Optional[str] = None,
+                         cursor: Optional[str] = None, limit: int = 60,
+                         user: dict = Depends(get_current_user)):
+    uid = user["id"]
+    limit = max(10, min(int(limit or 60), 200))
+    rows, next_cursor, has_more = await _income_history_page(uid, tab, date, cursor, limit)
+    resp = {"history": rows, "next_cursor": next_cursor, "has_more": has_more,
+            "date": date or "", "tab": tab or "all"}
+    # Summary (all/categories/trend) only on the FIRST page — keeps "load more" light.
+    if not cursor:
+        resp.update(await _income_summary(uid))
+    return resp
 
 
 @api.get("/revenue/summary")

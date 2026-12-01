@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, ChevronRight, CalendarDays, ChevronDown, X } from "lucide-react";
 import api from "@/lib/api";
@@ -194,49 +194,77 @@ function ProfitDayGroup({ date, total, count, items }) {
 }
 
 export default function Revenue() {
-  const [data, setData] = useState(null);
+  const [data, setData] = useState(null);            // summary: all / categories / trend
   const [searchParams] = useSearchParams();
   const initialTab = searchParams.get("tab");
   const [tab, setTab] = useState(initialTab && (initialTab === "all" || META[initialTab]) ? initialTab : "all");
   const navigate = useNavigate();
   const [dateFilter, setDateFilter] = useState("");
-  const [dayHistory, setDayHistory] = useState(null);
+  const [history, setHistory] = useState([]);
+  const [cursor, setCursor] = useState(null);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [listLoading, setListLoading] = useState(true);
 
-  useEffect(() => {
-    if (!dateFilter) { setDayHistory(null); return; }
-    api.get(`/revenue/income?date=${dateFilter}`)
-      .then(({ data }) => setDayHistory(data?.history || []))
-      .catch(() => setDayHistory([]));
-  }, [dateFilter]);
+  // refs so the poller sees the latest paging state without re-subscribing
+  const cursorRef = useRef(null);
+  const historyRef = useRef([]);
+  useEffect(() => { cursorRef.current = cursor; historyRef.current = history; }, [cursor, history]);
 
+  const buildUrl = (cur) => {
+    const p = new URLSearchParams();
+    if (tab && tab !== "all") p.set("tab", tab);
+    if (dateFilter) p.set("date", dateFilter);
+    if (cur) p.set("cursor", cur);
+    const s = p.toString();
+    return `/revenue/income${s ? `?${s}` : ""}`;
+  };
+
+  // Page 1 (summary + first history page) — refetch on tab/date change + poll.
   useEffect(() => {
+    let alive = true;
+    setListLoading(true);
     try {
       const c = JSON.parse(localStorage.getItem("tgx_revenue_cache") || "null");
-      if (c) setData(c);
+      if (c && !dateFilter && tab === "all") setData(c);
     } catch {}
-    const load = () =>
-      api.get("/revenue/income").then(({ data }) => {
-        setData(data);
-        try { localStorage.setItem("tgx_revenue_cache", JSON.stringify(data)); } catch {}
-      }).catch(() => {});
-    load();
-    const t = setInterval(load, 20000);
-    return () => clearInterval(t);
-  }, []);
+    const loadFirst = () =>
+      api.get(buildUrl()).then(({ data: d }) => {
+        if (!alive) return;
+        if (d.all) {
+          const sum = { all: d.all, categories: d.categories, trend: d.trend };
+          setData(sum);
+          if (!dateFilter && tab === "all") { try { localStorage.setItem("tgx_revenue_cache", JSON.stringify(sum)); } catch {} }
+        }
+        setHistory(d.history || []);
+        setCursor(d.next_cursor || null);
+        setHasMore(!!d.has_more);
+        setListLoading(false);
+      }).catch(() => { if (alive) setListLoading(false); });
+    loadFirst();
+    const t = setInterval(() => {
+      // Auto-refresh page 1 only when the user hasn't paged further down.
+      if (historyRef.current.length <= 60) loadFirst();
+    }, 25000);
+    return () => { alive = false; clearInterval(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tab, dateFilter]);
+
+  const loadMore = () => {
+    if (!cursor || loadingMore) return;
+    setLoadingMore(true);
+    api.get(buildUrl(cursor)).then(({ data: d }) => {
+      setHistory((prev) => [...prev, ...(d.history || [])]);
+      setCursor(d.next_cursor || null);
+      setHasMore(!!d.has_more);
+    }).catch(() => {}).finally(() => setLoadingMore(false));
+  };
 
   const today = data?.all?.today || 0;
   const total = data?.all?.total || 0;
   const catStats = tab === "all" ? null : data?.categories?.[tab] || { today: 0, total: 0 };
 
-  const rows = useMemo(() => {
-    const h = dateFilter ? (dayHistory || []) : (data?.history || []);
-    if (tab === "all") return h;
-    if (tab.startsWith("global_")) {
-      const lvl = parseInt(tab.split("_")[1], 10);
-      return h.filter((r) => r.category === "royalty_income" && r.level === lvl);
-    }
-    return h.filter((r) => r.category === tab);
-  }, [data, tab, dateFilter, dayHistory]);
+  const rows = history; // already server-filtered by tab + date
 
   const lastVal = useMemo(() => {
     const t = data?.trend || [];
@@ -427,23 +455,44 @@ export default function Revenue() {
           </>
         )}
 
-        {rows.length === 0 ? (
+        {listLoading && rows.length === 0 ? (
+          <div className="space-y-1.5" data-testid="income-loading">
+            {[0, 1, 2, 3].map((i) => (
+              <div key={i} className="rounded-xl px-3 py-4 animate-pulse" style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+                <div className="h-3 w-1/3 rounded" style={{ background: "var(--surface-3)" }} />
+              </div>
+            ))}
+          </div>
+        ) : rows.length === 0 ? (
           <div className="text-center text-sm py-10 rounded-xl" style={{ color: "var(--text-mute)", background: "var(--surface)", border: "1px solid var(--border)" }} data-testid="income-empty">
             No income records yet in this category
           </div>
         ) : (
-          <div className="space-y-1.5" data-testid="income-history-list">
-            {displayList.slice(0, 100).map((item) => {
-              if (item.type === "group") {
-                return <ProfitDayGroup key={`g-${item.key}`} date={item.date} total={item.total} count={item.count} items={item.items} />;
-              }
-              const r = item.row;
-              const meta = tab.startsWith("global_")
-                ? META[tab]
-                : META[r.category] || { Icon: IconBars, title: r.category };
-              return <IncomeRow key={r.id} r={r} meta={meta} />;
-            })}
-          </div>
+          <>
+            <div className="space-y-1.5" data-testid="income-history-list">
+              {displayList.map((item) => {
+                if (item.type === "group") {
+                  return <ProfitDayGroup key={`g-${item.key}`} date={item.date} total={item.total} count={item.count} items={item.items} />;
+                }
+                const r = item.row;
+                const meta = tab.startsWith("global_")
+                  ? META[tab]
+                  : META[r.category] || { Icon: IconBars, title: r.category };
+                return <IncomeRow key={r.id} r={r} meta={meta} />;
+              })}
+            </div>
+            {hasMore && (
+              <button
+                onClick={loadMore}
+                disabled={loadingMore}
+                className="w-full mt-2.5 py-2.5 rounded-xl text-[12.5px] font-black select-none"
+                style={{ background: "var(--surface)", border: "1px solid var(--border)", color: "var(--ink)", opacity: loadingMore ? 0.6 : 1, touchAction: "manipulation" }}
+                data-testid="income-load-more"
+              >
+                {loadingMore ? "Loading…" : "Load more"}
+              </button>
+            )}
+          </>
         )}
       </div>
     </div>
