@@ -5159,23 +5159,18 @@ async def _distribute_trading_deduction(user_id: str, profit: float, deducted: f
                 break
             pct = _rank_pct_of(anc)
             if pct > highest:
-                # Upline earns ONLY their OWN rank-level increment. Any lower
-                # rank-levels that NO active upline occupied go to COMPANY RESERVE
-                # (not absorbed/doubled by this upline) — maximises company reserve.
-                own_lvl = min(_rank_level_of(anc), 10)
-                prev_pct = RANK_PCT_BY_LEVEL.get(own_lvl - 1, 0.0)
-                step_lower = max(highest, prev_pct)
-                amt = round(profit * (pct - step_lower) / 100.0 * scale, 4)
+                # Standard differential override. An active upline earns the
+                # difference between their OWN cumulative rank % and the highest
+                # % already claimed by a CLOSER (lower) active upline. So the
+                # FIRST active upline (e.g. the direct sponsor) earns their FULL
+                # rank % (V4 → 5.75%, V5 → 6.5% …), and each higher active upline
+                # earns only the increment above that. This fully distributes the
+                # 12% budget up the active sponsor line.
+                amt = round(profit * (pct - highest) / 100.0 * scale, 4)
                 ok = await _credit_commission(anc["id"], amt, "team_commission",
-                                              f"Differential {round(pct - step_lower, 4)}% from {trader_label} · {symbol} · L{hops + 1}",
+                                              f"Differential {round(pct - highest, 4)}% from {trader_label} · {symbol} · L{hops + 1}",
                                               from_user_id=user_id, symbol=symbol)
                 if ok:
-                    skipped = round(profit * (step_lower - highest) / 100.0 * scale, 4)
-                    if skipped > 0:
-                        await _credit_admin_revenue(
-                            skipped, "company_reserve", user_id,
-                            note=f"Trading differential skipped rank-steps → reserve · from {trader_label} · {symbol}",
-                            symbol=symbol)
                     # Only advance (occupy the rank slot) when an ACTIVE upline earns.
                     highest = pct
             cur = anc.get("referred_by")
