@@ -1,3 +1,11 @@
+## 2026-12-01 — FEATURE: Revenue history — calendar date picker (full history, all tabs)
+- Report: Revenue page history showed only TODAY (e.g. "01 Dec · 28 trades") even though user traded many days. Cause: /revenue/income capped history[:400]; a big-team user's daily commission/royalty records fill the 400 window, starving older trading_profit days.
+- FIX backend (/revenue/income): added optional ?date=YYYY-MM-DD. When given, queries bot_transactions + transactions filtered to that IST day (UTC range on created_at), returns the FULL day's history (no 400 cap), plus "date" in response. Bad date → safe fallback (no crash). Default (no date) unchanged.
+- FIX frontend (Revenue.jsx): top-right calendar icon is now a native date picker (mobile-friendly, max=today). Picking a date fetches /revenue/income?date=X and the history list (any tab: Trading Profit, Commission, Global Vn, etc.) shows that day's records; a chip shows the selected date with an X to clear. Summary cards stay global. rows base uses dayHistory when a date is active.
+- VERIFIED (preview, admin): no-date → 300 records; date=2026-11-30 → that day's records only; bad date → 200 safe. Backend syntax OK, frontend compiled clean.
+- NOTE: default list still shows recent (grown list, grouped by day for trading_profit); the calendar is the way to open ANY past day fully. "last 10 days + next" pagination not added — calendar covers it.
+
+
 ## 2026-11-29 — FIX: SBM modal count now matches badge (holding-only, no flat clutter)
 - Report: SBM badge showed 8 (holding) but the modal/detail listed 12-13 because flat (sold, waiting-to-rebuy) subs were included as cards. User wants both to show the SAME active count (8); flat ones should re-activate via recycle, not pile up in the view.
 - FIX (backend _sub_position_breakdown): sub-bin section now includes ONLY state=="holding" && qty>0 subs (flat excluded), still renumbered sequentially by price (C{sbm_start}…). So badge == modal count == number of cards. When a flat sub re-buys (engine recycle on green bounce), it re-appears as active (+1); a holding sub that sells drops off (-1).

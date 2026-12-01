@@ -199,6 +199,15 @@ export default function Revenue() {
   const initialTab = searchParams.get("tab");
   const [tab, setTab] = useState(initialTab && (initialTab === "all" || META[initialTab]) ? initialTab : "all");
   const navigate = useNavigate();
+  const [dateFilter, setDateFilter] = useState("");
+  const [dayHistory, setDayHistory] = useState(null);
+
+  useEffect(() => {
+    if (!dateFilter) { setDayHistory(null); return; }
+    api.get(`/revenue/income?date=${dateFilter}`)
+      .then(({ data }) => setDayHistory(data?.history || []))
+      .catch(() => setDayHistory([]));
+  }, [dateFilter]);
 
   useEffect(() => {
     try {
@@ -220,14 +229,14 @@ export default function Revenue() {
   const catStats = tab === "all" ? null : data?.categories?.[tab] || { today: 0, total: 0 };
 
   const rows = useMemo(() => {
-    const h = data?.history || [];
+    const h = dateFilter ? (dayHistory || []) : (data?.history || []);
     if (tab === "all") return h;
     if (tab.startsWith("global_")) {
       const lvl = parseInt(tab.split("_")[1], 10);
       return h.filter((r) => r.category === "royalty_income" && r.level === lvl);
     }
     return h.filter((r) => r.category === tab);
-  }, [data, tab]);
+  }, [data, tab, dateFilter, dayHistory]);
 
   const lastVal = useMemo(() => {
     const t = data?.trend || [];
@@ -277,8 +286,32 @@ export default function Revenue() {
           <div className="font-display font-black text-2xl leading-tight" style={{ color: "var(--ink)" }}>Revenue</div>
           <div className="text-[12px]" style={{ color: "var(--text-mute)" }}>Track your income & growth</div>
         </div>
-        <CalendarDays size={22} strokeWidth={2.2} style={{ color: "var(--ink)" }} />
+        <label className="relative cursor-pointer p-1" data-testid="revenue-date-picker">
+          <CalendarDays size={22} strokeWidth={2.2} style={{ color: dateFilter ? "var(--good)" : "var(--ink)" }} />
+          <input
+            type="date"
+            value={dateFilter}
+            max={new Date().toISOString().slice(0, 10)}
+            onChange={(e) => setDateFilter(e.target.value)}
+            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+            data-testid="revenue-date-input"
+          />
+        </label>
       </div>
+
+      {dateFilter && (
+        <div className="px-4 mt-2 flex items-center justify-center" data-testid="revenue-date-banner">
+          <div className="flex items-center gap-2 rounded-full px-3 py-1" style={{ background: "var(--surface-3)", border: "1px solid var(--border)" }}>
+            <CalendarDays size={13} style={{ color: "var(--good)" }} />
+            <span className="text-[12px] font-bold" style={{ color: "var(--ink)" }} data-testid="revenue-date-chip">
+              {new Date(dateFilter).toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" })}
+            </span>
+            <button onClick={() => setDateFilter("")} data-testid="revenue-date-clear" style={{ color: "var(--text-mute)" }}>
+              <X size={14} strokeWidth={2.4} />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Today / Total income cards */}
       <div className="px-4 mt-4 grid grid-cols-2 gap-2.5">

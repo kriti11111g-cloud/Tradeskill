@@ -4053,16 +4053,25 @@ async def list_transactions(
 
 # ==== Revenue ====
 @api.get("/revenue/income")
-async def revenue_income(user: dict = Depends(get_current_user)):
+async def revenue_income(date: Optional[str] = None, user: dict = Depends(get_current_user)):
     uid = user["id"]
     kinds = ["team_commission", "direct_bonus", "activation_difference", "support_income", "social_bonus", "royalty_income", "bonanza"]
+    # Optional single-day filter (IST day → UTC range). Lets the user open ANY past
+    # day's full history without the 400-record cap starving older days.
+    day_q = {}
+    if date:
+        try:
+            _ds = datetime.strptime(date, "%Y-%m-%d").replace(tzinfo=timezone.utc) - IST_OFFSET
+            day_q = {"created_at": {"$gte": iso(_ds), "$lt": iso(_ds + timedelta(days=1))}}
+        except ValueError:
+            day_q = {}
     txns = await db.bot_transactions.find(
-        {"user_id": uid, "kind": {"$in": kinds}, "amount": {"$gt": 0}},
-        {"_id": 0}).sort("created_at", -1).to_list(3000)
+        {"user_id": uid, "kind": {"$in": kinds}, "amount": {"$gt": 0}, **day_q},
+        {"_id": 0}).sort("created_at", -1).to_list(5000)
     sells = await db.transactions.find(
-        {"user_id": uid, "side": "SELL"},
+        {"user_id": uid, "side": "SELL", **day_q},
         {"_id": 0, "id": 1, "profit": 1, "created_at": 1, "symbol": 1,
-         "quantity": 1, "amount": 1, "binance_order_id": 1, "binance_status": 1, "exchange": 1}).sort("created_at", -1).to_list(3000)
+         "quantity": 1, "amount": 1, "binance_order_id": 1, "binance_status": 1, "exchange": 1}).sort("created_at", -1).to_list(5000)
 
     def cat_of(t):
         k = t["kind"]
@@ -4132,7 +4141,8 @@ async def revenue_income(user: dict = Depends(get_current_user)):
         "categories": {k: {"today": round(v["today"], 4), "total": round(v["total"], 4)}
                        for k, v in cats.items()},
         "trend": [{"date": d, "total": round(trend.get(d, 0.0), 4)} for d in days],
-        "history": history[:400],
+        "history": history if date else history[:400],
+        "date": date or "",
     }
 
 
