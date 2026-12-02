@@ -119,14 +119,23 @@ export default function TradingPair() {
   const rearmLevels = (() => {
     const cfg = bot.margin_config || [];
     const dropAt = (k) => parseFloat((cfg[Math.min(Math.max(k - 1, 0), cfg.length - 1)] || {}).drop || 0) || 0;
+    const realRearm = bot.rearm_subs || [];   // REAL flat subs w/ actual re-buy price (desc)
     const p0 = ladder.length > 0 ? ladder[0].trigger_price : anchor;
     const lvl0 = ladder.length > 0 ? ladder[0].level : mcCount;
     const out = [];
     for (let i = 0; i < rearmCount; i++) {
       const cn = heldDepth + i + 1;
-      let pr = p0;
-      for (let k = lvl0; k > cn; k--) { const f = 1 - dropAt(k) / 100; if (f > 0) pr = pr / f; }
-      out.push({ cn, price: pr });
+      const real = realRearm[i];
+      let pr, tp = 0;
+      if (real && real.rebuy_price > 0) {
+        // Exact re-buy price for the specific sub-bin that booked profit.
+        pr = real.rebuy_price; tp = real.tp_pct || 0;
+      } else {
+        // Geometric fallback (no live flat-sub record yet).
+        pr = p0;
+        for (let k = lvl0; k > cn; k--) { const f = 1 - dropAt(k) / 100; if (f > 0) pr = pr / f; }
+      }
+      out.push({ cn, price: pr, tp });
     }
     return out;
   })();
@@ -297,18 +306,17 @@ export default function TradingPair() {
                 </div>
               </div>
             ))}
-            {rearmLevels.map(({ cn, price: rbPrice }) => {
+            {rearmLevels.map(({ cn, price: rbPrice, tp }) => {
               const dist = price > 0 && rbPrice > 0 ? ((price - rbPrice) / rbPrice) * 100 : 0;
-              const dropFromAnchor = anchor > 0 && rbPrice > 0 ? (1 - rbPrice / anchor) * 100 : 0;
               return (
                 <div key={`rearm-${cn}`} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 min-h-[46px]" style={{ background: "rgba(22,163,74,0.08)", border: "1px solid rgba(22,163,74,0.35)" }} data-testid={`lp-call-rearm-${cn}`}>
                   <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: "linear-gradient(135deg,#22C55E,#16A34A)" }}>C{cn}</div>
                   <div className="flex-1 min-w-0">
                     <div className="text-[10px] font-black leading-tight" style={{ color: "#16A34A" }}>Re-armed · Active</div>
-                    <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>Profit booked · re-buy on dip · -{fmtNum(dropFromAnchor, 1)}%</div>
+                    <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>Profit booked · re-buy on dip{tp > 0 ? ` · TP +${fmtNum(tp, 2)}%` : ""}</div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="font-display font-black text-[12px] tabular-nums whitespace-nowrap" style={{ color: "#16A34A" }}>≤ {fmtNum(rbPrice, rbPrice > 100 ? 2 : 4)}</div>
+                    <div className="font-display font-black text-[12px] tabular-nums whitespace-nowrap" style={{ color: "#16A34A" }}>re-buy ≤ {fmtNum(rbPrice, rbPrice > 100 ? 2 : 4)}</div>
                     <div className="text-[9px] font-black tabular-nums whitespace-nowrap" style={{ color: dist >= 0 ? "#16A34A" : "var(--bad)" }}>{dist >= 0 ? "+" : ""}{fmtNum(dist, 2)}% <span className="text-[7.5px] font-semibold" style={{ color: "var(--text-mute)" }}>{dist >= 0 ? "above" : "below"}</span></div>
                   </div>
                 </div>

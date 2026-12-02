@@ -1929,6 +1929,26 @@ async def get_bot(symbol: str, user: dict = Depends(get_current_user)):
     merged["current_price"] = round(live_px, 6) if live_px else 0
     merged["dca_ladder"] = _compute_dca_ladder(merged, current_price=live_px)
     merged["sub_positions_detail"] = _sub_position_breakdown(merged, current_price=live_px)
+    # RE-ARMED sub-bins: sub-positions that booked profit and are now FLAT, waiting
+    # to re-buy on the next dip + green-bounce. Expose each with its OWN real re-buy
+    # price so the ladder shows exactly where that specific call (C5, C6 …) will buy
+    # again: re-buy = band-low × (1 + buy-in callback%). Band-low = the live tracked
+    # dip (reentry_low) if dipping, else the sub's own original entry level.
+    _rearm = []
+    for sp in (merged.get("sub_positions") or []):
+        if str(sp.get("state", "") or "") == "flat":
+            ref = float(sp.get("reentry_low", 0) or 0) or float(sp.get("entry0") or sp.get("buy_price") or 0)
+            rebuy = ref * (1 + buy_cb / 100.0) if ref > 0 else 0.0
+            _rearm.append({
+                "call": int(sp.get("call", 0) or 0),
+                "rebuy_price": round(rebuy, 6) if rebuy else 0,
+                "band_low": round(ref, 6) if ref else 0,
+                "ceiling": round(float(sp.get("ceiling", 0) or 0), 6),
+                "tp_pct": round(float(sp.get("tp_pct", 0) or 0), 2),
+                "cycles": int(sp.get("cycles", 0) or 0),
+            })
+    _rearm.sort(key=lambda x: x["rebuy_price"], reverse=True)
+    merged["rearm_subs"] = _rearm
     merged["sub_position_start"] = int(merged.get("sub_position_start") or SUB_POSITION_START)
     return merged
 

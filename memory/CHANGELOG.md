@@ -262,3 +262,9 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - Fixed the remaining DISPLAY-SYNC paths that were still using the BLENDED average, so the shown next-buy == the actual trigger: (a) Trade Settings edit while in position (~1986) now anchors to existing.last_buy_price; (b) manual re-average/"Average" action (~2283) anchors to fresh.last_buy_price; (c) get_bot enrichment fallback (~1864) now anchors to last_buy_price and uses the margin-call drop% (was avg_price × buy_in_callback).
 - Manual Edit-Position path (2026/2033) already consistent (sets last_buy_price = new_avg = anchor).
 - Syntax OK, backend healthy. Display ladder (_compute_dca_ladder) already chains from last_buy_price. Not yet deployed to production.
+
+## 2026-12-02 — Re-armed sub-bins show their OWN real re-buy price + TP% (per-call)
+- User wants each re-armed sub-bin (C5, C6 …) that booked profit to show exactly where IT will re-buy, not a generic number.
+- Backend get_bot enrichment (server.py ~1932): added merged["rearm_subs"] — every FLAT sub-position with its real re-buy price = band_low × (1 + buy_in_callback%), where band_low = live tracked dip (reentry_low) if dipping else the sub's own entry0. Includes call, ceiling, tp_pct, cycles. Sorted by rebuy_price desc.
+- Frontend TradingPair.jsx rearmLevels: now prefers real bot.rearm_subs[i].rebuy_price + tp_pct (positional), geometric reconstruction only as fallback. Re-armed card now shows "re-buy ≤ <price>", "TP +X%", and % above/below current.
+- Verified via real API (admin TESTZEC: C5 flat reentry_low 812 → re-buy 813.62; C6 flat no-dip → entry0 833 → 834.67; each with ceiling + TP). Backend+frontend compiled clean. Not yet deployed to production.
