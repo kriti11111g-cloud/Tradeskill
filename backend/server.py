@@ -1861,8 +1861,14 @@ async def get_bot(symbol: str, user: dict = Depends(get_current_user)):
 
     tp_trigger = avg_price * (1 + tp_ratio / 100.0) if avg_price > 0 else 0.0
     next_buy = float(merged.get("next_buy_price", 0) or 0)
-    if next_buy == 0 and avg_price > 0 and buy_cb > 0:
-        next_buy = avg_price * (1 - buy_cb / 100.0)
+    if next_buy == 0:
+        # Fallback: anchor to the LAST BUY PRICE and use the current margin-call
+        # drop% (same as the live engine) so the shown next-buy matches the trigger.
+        _lbp = float(merged.get("last_buy_price", 0) or 0)
+        _anc = _lbp if _lbp > 0 else avg_price
+        if _anc > 0:
+            _d = _get_margin_rule(merged, mc_count)["drop"]
+            next_buy = _anc * (1 - _d / 100.0)
 
     # === Trailing trigger states =====================================
     # tp_armed  → price crossed take-profit target, bot is chasing the peak
@@ -1980,10 +1986,14 @@ async def upsert_bot(symbol: str, cfg: BotConfigIn, user: dict = Depends(get_cur
         # trigger price from the NEW margin_config so the live bot + UI follow
         # the updated drop % immediately (not the value stored at the last buy).
         ex_avg = float(existing.get("avg_price", 0.0) or 0)
+        ex_last = float(existing.get("last_buy_price", 0.0) or 0)
         ex_mc = int(existing.get("margin_call_count", 0) or 0)
-        if ex_avg > 0:
+        # Anchor to the LAST BUY PRICE (same as the live tick) so the displayed
+        # next-DCA trigger matches what the engine will actually fire at.
+        _anc = ex_last if ex_last > 0 else ex_avg
+        if _anc > 0:
             next_rule = _get_margin_rule({"margin_config": mc_docs, "buy_in_callback": cfg.buy_in_callback}, ex_mc)
-            doc["next_buy_price"] = ex_avg * (1 - next_rule["drop"] / 100.0)
+            doc["next_buy_price"] = _anc * (1 - next_rule["drop"] / 100.0)
         # Sync existing sub-position records' TP to the newly-saved per-sub TP so the
         # SBM cards AND the engine reflect the updated take-profit immediately.
         ex_subs = existing.get("sub_positions") or []
@@ -2279,8 +2289,10 @@ async def average_position(symbol: str, body: AverageIn, user: dict = Depends(ge
     # Reset the Safety Call ladder to C1 off the new average price.
     fresh = await db.bots.find_one({"user_id": user["id"], "symbol": symbol}, {"_id": 0})
     new_avg = float(fresh.get("avg_price", 0.0) or 0.0)
+    _last = float(fresh.get("last_buy_price", 0.0) or 0.0)
+    _anc = _last if _last > 0 else new_avg   # anchor C1 to the last FILL price
     c1 = _get_margin_rule(fresh, 0)
-    next_buy_price = new_avg * (1 - c1["drop"] / 100.0) if new_avg > 0 else 0.0
+    next_buy_price = _anc * (1 - c1["drop"] / 100.0) if _anc > 0 else 0.0
     await db.bots.update_one(
         {"user_id": user["id"], "symbol": symbol},
         {"$set": {"margin_call_count": 0, "next_buy_price": next_buy_price,

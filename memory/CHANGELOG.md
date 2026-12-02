@@ -255,3 +255,10 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - FIX: anchor to last_buy_price: `_dca_anchor = last_buy_price if >0 else avg_price; next_buy = _dca_anchor * (1 - drop%)`. Now live engine matches the displayed ladder AND the user's rule. Execution-time stored next_buy_price (L2915 etc) already used the last fill, so now fully consistent.
 - IMPACT demo (config 1,1,1,1,2,2,2,3,3,4,4,5,5,6,6,7,7,8% @ $800, equal amounts): OLD avg-anchored → by C18 trigger $694 (all 18 calls in top ~13%). NEW last-buy-anchored → C18 at $398 (calls spread over full 50% range, matching config). Verified by script.
 - Applies to NEW safety orders going forward; positions already filled are unchanged. Backend healthy after change. Not yet deployed to production — user to deploy.
+
+## 2026-12-02 — DCA trigger fully anchored to LAST BUY PRICE (developer directive, all paths)
+- Confirms/extends the earlier _bot_tick fix. Developer instruction: every margin call % must be based on the LAST EXECUTED call's entry price, not the whole-position average.
+- Live tick (server.py ~3695) already anchors next_buy to last_buy_price (verified by synthetic test earlier). _execute_trade BUY branches (2937/3044/3298/3455) store next_buy = THIS order's fill price × (1-drop) — correct (the `avg_price` var there is _parse_fill's per-order fill price, not blended).
+- Fixed the remaining DISPLAY-SYNC paths that were still using the BLENDED average, so the shown next-buy == the actual trigger: (a) Trade Settings edit while in position (~1986) now anchors to existing.last_buy_price; (b) manual re-average/"Average" action (~2283) anchors to fresh.last_buy_price; (c) get_bot enrichment fallback (~1864) now anchors to last_buy_price and uses the margin-call drop% (was avg_price × buy_in_callback).
+- Manual Edit-Position path (2026/2033) already consistent (sets last_buy_price = new_avg = anchor).
+- Syntax OK, backend healthy. Display ladder (_compute_dca_ladder) already chains from last_buy_price. Not yet deployed to production.
