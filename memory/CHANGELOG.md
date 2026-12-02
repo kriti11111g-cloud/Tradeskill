@@ -279,3 +279,8 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - Removed dead code: rearmLevels/rearmCount block, unused ladder/anchor/nextDrop vars.
 - Verified: frontend compiles clean (24 pre-existing warnings). Runtime browser validation on live bot data pending user deploy.
 - Deploy: frontend build → git pull + yarn build + nginx reload.
+
+## 2026-12-02 (cont-fork): Ladder card ab cumulative % from entry dikhata hai
+- User: har card par entry (C1) se cumulative total drop% chahiye (C1=2%, C2=4% ... C10=20% jab har step 2%), na ki sirf per-step.
+- Fix (TradingPair.jsx): ladder builder me cumDrop = sum of per-step drops from level 1..lvl (held levels bhi pre-summed). Card subtitle ab: "-N% step · -M% from entry · $amt". Per-step aur cumulative dono visible.
+- Verified: clean compile. Runtime verification user deploy ke baad pending.

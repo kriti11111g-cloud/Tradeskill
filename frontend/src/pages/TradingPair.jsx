@@ -290,6 +290,12 @@ export default function TradingPair() {
               if (cfg.length > 0 && anc > 0) {
                 let lastP = anc;
                 let cum = parseFloat(bot.position_amount || 0) || firstBuy;
+                // Cumulative % drop entry (C1) se — har level ke per-step drops ka jod.
+                let cumDrop = 0;
+                for (let l = 1; l <= heldDepth; l++) {
+                  const rr = cfg[Math.min(l - 1, cfg.length - 1)] || {};
+                  cumDrop += parseFloat(rr.drop || 0) || 0;
+                }
                 for (let lvl = heldDepth + 1; lvl <= mcLimit; lvl++) {
                   const r = cfg[Math.min(lvl - 1, cfg.length - 1)] || {};
                   const drop = parseFloat(r.drop || 2) || 2;
@@ -297,7 +303,8 @@ export default function TradingPair() {
                   const trig = lastP * (1 - drop / 100);
                   const amount = dbl ? firstBuy * Math.pow(mult, lvl) : firstBuy;
                   cum += amount;
-                  rungs.push({ cn: lvl, price: trig, drop, amount, total: cum });
+                  cumDrop += drop;
+                  rungs.push({ cn: lvl, price: trig, drop, cumDrop, amount, total: cum });
                   lastP = trig;
                 }
               }
@@ -309,7 +316,7 @@ export default function TradingPair() {
                     <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: BLUE_GRAD }}>C{cn}</div>
                     <div className="flex-1 min-w-0">
                       <div className="text-[10px] font-black leading-tight whitespace-nowrap" style={{ color: "var(--ink)" }}>Buy – Safety Order</div>
-                      <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(x.drop, 1)}% drop · ${fmtNum(x.amount, 0)} · Total ${fmtNum(x.total, 2)}</div>
+                      <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(x.drop, 1)}% step · -{x.cumDrop % 1 === 0 ? x.cumDrop : fmtNum(x.cumDrop, 1)}% from entry · ${fmtNum(x.amount, 0)}</div>
                     </div>
                     <div className="text-right shrink-0">
                       <div className="font-display font-black text-[12px] tabular-nums whitespace-nowrap" style={{ color: "var(--ink)" }}>≤ {fmtNum(x.price, x.price > 100 ? 2 : 4)}</div>
