@@ -140,6 +140,16 @@ export default function TradingPair() {
     return out;
   })();
 
+  // Shared ladder TOP price (highest level shown). Every card's drop% is measured
+  // from THIS single reference so the whole ladder reads consistently top→bottom:
+  // the % grows steadily as you go DOWN (re-armed → pending), never reverses.
+  const ladderTop = Math.max(
+    anchor || 0,
+    ...rearmLevels.map((r) => r.price || 0),
+    ...ladder.map((l) => l.trigger_price || 0),
+  );
+  const dropFromTop = (p) => (ladderTop > 0 && p > 0 ? (1 - p / ladderTop) * 100 : 0);
+
   const doRefresh = async () => {
     setSpinning(true);
     await loadAll();
@@ -313,7 +323,7 @@ export default function TradingPair() {
                   <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: "linear-gradient(135deg,#22C55E,#16A34A)" }}>C{cn}</div>
                   <div className="flex-1 min-w-0">
                     <div className="text-[10px] font-black leading-tight" style={{ color: "#16A34A" }}>Re-armed · Active</div>
-                    <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>Profit booked · re-buy on dip{tp > 0 ? ` · TP +${fmtNum(tp, 2)}%` : ""}</div>
+                    <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(dropFromTop(rbPrice), 1)}% · re-buy on dip{tp > 0 ? ` · TP +${fmtNum(tp, 2)}%` : ""}</div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className="font-display font-black text-[12px] tabular-nums whitespace-nowrap" style={{ color: "#16A34A" }}>re-buy ≤ {fmtNum(rbPrice, rbPrice > 100 ? 2 : 4)}</div>
@@ -324,7 +334,7 @@ export default function TradingPair() {
             })}
             {ladder.map((lvl) => {
               const dist = price > 0 && lvl.trigger_price > 0 ? ((price - lvl.trigger_price) / lvl.trigger_price) * 100 : 0;
-              const dropFromAnchor = anchor > 0 ? (1 - lvl.trigger_price / anchor) * 100 : lvl.drop_pct;
+              const dropFromAnchor = dropFromTop(lvl.trigger_price);
               return (
                 <div key={lvl.level} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 min-h-[46px]" style={{ background: "var(--surface)", border: "1px solid var(--lp-border)" }} data-testid={`lp-call-${lvl.level}`}>
                   <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: BLUE_GRAD }}>C{lvl.level}</div>

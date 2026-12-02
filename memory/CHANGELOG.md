@@ -268,3 +268,7 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - Backend get_bot enrichment (server.py ~1932): added merged["rearm_subs"] — every FLAT sub-position with its real re-buy price = band_low × (1 + buy_in_callback%), where band_low = live tracked dip (reentry_low) if dipping else the sub's own entry0. Includes call, ceiling, tp_pct, cycles. Sorted by rebuy_price desc.
 - Frontend TradingPair.jsx rearmLevels: now prefers real bot.rearm_subs[i].rebuy_price + tp_pct (positional), geometric reconstruction only as fallback. Re-armed card now shows "re-buy ≤ <price>", "TP +X%", and % above/below current.
 - Verified via real API (admin TESTZEC: C5 flat reentry_low 812 → re-buy 813.62; C6 flat no-dip → entry0 833 → 834.67; each with ceiling + TP). Backend+frontend compiled clean. Not yet deployed to production.
+
+## 2026-12-02 — Auto-Trigger Ladder: single top-reference drop% (consistent line-by-line)
+- User: re-armed section % was reversed (C9 -10% big at top, C13 -0.5% small at bottom) vs pending (grows downward) — looked confusing.
+- Fix (TradingPair.jsx): added shared `ladderTop` = highest price across re-armed + pending rungs; `dropFromTop(p)` measures every card's drop% from that ONE reference. Re-armed cards now show "-X% · re-buy on dip · TP +Y%" and pending cards use dropFromTop too. Result: drop% grows steadily 0%→~25% top→bottom across the whole ladder, never reverses. Compiled clean.
