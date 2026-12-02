@@ -306,17 +306,18 @@ export default function TradingPair() {
                 </div>
               </div>
             ))}
-            {rearmLevels.map(({ cn, price: rbPrice, tp, drop }) => {
+            {rearmLevels.map(({ cn, price: rbPrice, drop }) => {
               const dist = price > 0 && rbPrice > 0 ? ((price - rbPrice) / rbPrice) * 100 : 0;
+              const amt = Number(bot.first_buy_amount) || 50;
               return (
-                <div key={`rearm-${cn}`} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 min-h-[46px]" style={{ background: "rgba(22,163,74,0.08)", border: "1px solid rgba(22,163,74,0.35)" }} data-testid={`lp-call-rearm-${cn}`}>
-                  <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: "linear-gradient(135deg,#22C55E,#16A34A)" }}>C{cn}</div>
+                <div key={`rearm-${cn}`} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 min-h-[46px]" style={{ background: "var(--surface)", border: "1px solid var(--lp-border)" }} data-testid={`lp-call-${cn}`}>
+                  <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: BLUE_GRAD }}>C{cn}</div>
                   <div className="flex-1 min-w-0">
-                    <div className="text-[10px] font-black leading-tight" style={{ color: "#16A34A" }}>Re-armed · Active</div>
-                    <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(drop, 1)}% drop · re-buy on dip{tp > 0 ? ` · TP +${fmtNum(tp, 2)}%` : ""}</div>
+                    <div className="text-[10px] font-black leading-tight whitespace-nowrap" style={{ color: "var(--ink)" }}>Buy – Safety Order</div>
+                    <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(drop, 1)}% drop · ${fmtNum(amt, 0)} · re-buy on dip</div>
                   </div>
                   <div className="text-right shrink-0">
-                    <div className="font-display font-black text-[12px] tabular-nums whitespace-nowrap" style={{ color: "#16A34A" }}>re-buy ≤ {fmtNum(rbPrice, rbPrice > 100 ? 2 : 4)}</div>
+                    <div className="font-display font-black text-[12px] tabular-nums whitespace-nowrap" style={{ color: "var(--ink)" }}>≤ {fmtNum(rbPrice, rbPrice > 100 ? 2 : 4)}</div>
                     <div className="text-[9px] font-black tabular-nums whitespace-nowrap" style={{ color: dist >= 0 ? "#16A34A" : "var(--bad)" }}>{dist >= 0 ? "+" : ""}{fmtNum(dist, 2)}% <span className="text-[7.5px] font-semibold" style={{ color: "var(--text-mute)" }}>{dist >= 0 ? "above" : "below"}</span></div>
                   </div>
                 </div>
