@@ -306,40 +306,35 @@ export default function TradingPair() {
                 </div>
               </div>
             ))}
-            {rearmLevels.map(({ cn, price: rbPrice, drop }) => {
-              const dist = price > 0 && rbPrice > 0 ? ((price - rbPrice) / rbPrice) * 100 : 0;
+            {(() => {
+              // Ek hi list: re-armed + pending. Phir TRIGGER-ORDER me sajao —
+              // current price ke NEECHE wale (jo agli dip par pehle lagenge) upar,
+              // "minus"/upar-wale (current se upar) sabse niche. Fir C9 se re-number.
               const amt = Number(bot.first_buy_amount) || 50;
-              return (
-                <div key={`rearm-${cn}`} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 min-h-[46px]" style={{ background: "var(--surface)", border: "1px solid var(--lp-border)" }} data-testid={`lp-call-${cn}`}>
-                  <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: BLUE_GRAD }}>C{cn}</div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[10px] font-black leading-tight whitespace-nowrap" style={{ color: "var(--ink)" }}>Buy – Safety Order</div>
-                    <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(drop, 1)}% drop · ${fmtNum(amt, 0)} · re-buy on dip</div>
+              const items = [
+                ...rearmLevels.map((r) => ({ price: r.price, drop: r.drop, amount: amt, total: null })),
+                ...ladder.map((l) => ({ price: l.trigger_price, drop: l.drop_pct, amount: l.amount_usdt, total: l.cumulative_usdt })),
+              ];
+              const below = items.filter((x) => price > 0 && x.price <= price).sort((a, b) => b.price - a.price);
+              const above = items.filter((x) => !(price > 0 && x.price <= price)).sort((a, b) => b.price - a.price);
+              return [...below, ...above].map((x, i) => {
+                const cn = heldDepth + 1 + i;
+                const dist = price > 0 && x.price > 0 ? ((price - x.price) / x.price) * 100 : 0;
+                return (
+                  <div key={`lad-${cn}`} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 min-h-[46px]" style={{ background: "var(--surface)", border: "1px solid var(--lp-border)" }} data-testid={`lp-call-${cn}`}>
+                    <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: BLUE_GRAD }}>C{cn}</div>
+                    <div className="flex-1 min-w-0">
+                      <div className="text-[10px] font-black leading-tight whitespace-nowrap" style={{ color: "var(--ink)" }}>Buy – Safety Order</div>
+                      <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(x.drop, 1)}% drop · ${fmtNum(x.amount, 0)}{x.total != null ? ` · Total $${fmtNum(x.total, 2)}` : " · re-buy on dip"}</div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <div className="font-display font-black text-[12px] tabular-nums whitespace-nowrap" style={{ color: "var(--ink)" }}>≤ {fmtNum(x.price, x.price > 100 ? 2 : 4)}</div>
+                      <div className="text-[9px] font-black tabular-nums whitespace-nowrap" style={{ color: dist >= 0 ? "#16A34A" : "var(--bad)" }}>{dist >= 0 ? "+" : ""}{fmtNum(dist, 2)}% <span className="text-[7.5px] font-semibold" style={{ color: "var(--text-mute)" }}>{dist >= 0 ? "above" : "below"}</span></div>
+                    </div>
                   </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-display font-black text-[12px] tabular-nums whitespace-nowrap" style={{ color: "var(--ink)" }}>≤ {fmtNum(rbPrice, rbPrice > 100 ? 2 : 4)}</div>
-                    <div className="text-[9px] font-black tabular-nums whitespace-nowrap" style={{ color: dist >= 0 ? "#16A34A" : "var(--bad)" }}>{dist >= 0 ? "+" : ""}{fmtNum(dist, 2)}% <span className="text-[7.5px] font-semibold" style={{ color: "var(--text-mute)" }}>{dist >= 0 ? "above" : "below"}</span></div>
-                  </div>
-                </div>
-              );
-            })}
-            {ladder.map((lvl) => {
-              const dist = price > 0 && lvl.trigger_price > 0 ? ((price - lvl.trigger_price) / lvl.trigger_price) * 100 : 0;
-              const stepDrop = lvl.drop_pct;
-              return (
-                <div key={lvl.level} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 min-h-[46px]" style={{ background: "var(--surface)", border: "1px solid var(--lp-border)" }} data-testid={`lp-call-${lvl.level}`}>
-                  <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: BLUE_GRAD }}>C{lvl.level}</div>
-                  <div className="flex-1 min-w-0">
-                    <div className="text-[10px] font-black leading-tight whitespace-nowrap" style={{ color: "var(--ink)" }}>Buy – Safety Order</div>
-                    <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(stepDrop, 1)}% drop · ${fmtNum(lvl.amount_usdt, 0)} · Total ${fmtNum(lvl.cumulative_usdt, 2)}</div>
-                  </div>
-                  <div className="text-right shrink-0">
-                    <div className="font-display font-black text-[12px] tabular-nums whitespace-nowrap" style={{ color: "var(--ink)" }}>≤ {fmtNum(lvl.trigger_price, lvl.trigger_price > 100 ? 2 : 4)}</div>
-                    <div className="text-[9px] font-black tabular-nums whitespace-nowrap" style={{ color: dist >= 0 ? "#16A34A" : "var(--bad)" }}>{dist >= 0 ? "+" : ""}{fmtNum(dist, 2)}% <span className="text-[7.5px] font-semibold" style={{ color: "var(--text-mute)" }}>above</span></div>
-                  </div>
-                </div>
-              );
-            })}
+                );
+              });
+            })()}
           </div>
 
           <div className="flex items-center justify-center gap-1.5 mt-3 pt-2.5" style={{ borderTop: "1px solid var(--border-soft)" }}>
