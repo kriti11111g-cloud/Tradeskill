@@ -3662,7 +3662,15 @@ async def _bot_tick(bot: dict):
     # tick (not read from the stored next_buy_price) so that editing a LIVE bot's
     # margin drop % takes effect immediately on the next safety order.
     _next_rule_now = _get_margin_rule(bot, int(bot.get("margin_call_count", 0) or 0))
-    next_buy = avg_price * (1 - _next_rule_now["drop"] / 100.0) if avg_price > 0 else 0.0
+    # Anchor the next safety order to the LAST BUY PRICE — the user's rule: "jahan
+    # last call buy hua, wahaan se drop% gire to agla call fire ho". Chaining from
+    # the last FILL (not the blended average, which sits ABOVE the last fill)
+    # spaces calls DOWNWARD as price falls instead of bunching them near the top
+    # and engaging the whole fund up high. Matches the displayed DCA ladder
+    # (_compute_dca_ladder). Falls back to avg_price only if no last fill yet.
+    _last_buy_px = float(bot.get("last_buy_price", 0.0) or 0)
+    _dca_anchor = _last_buy_px if _last_buy_px > 0 else avg_price
+    next_buy = _dca_anchor * (1 - _next_rule_now["drop"] / 100.0) if _dca_anchor > 0 else 0.0
     peak = float(bot.get("peak_price", 0.0) or 0)
     trough = float(bot.get("dca_bottom_price", 0.0) or 0)
 
