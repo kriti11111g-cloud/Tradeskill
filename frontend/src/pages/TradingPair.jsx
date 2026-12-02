@@ -100,8 +100,6 @@ export default function TradingPair() {
   const up = change24 >= 0;
   const mcCount = parseInt(bot.margin_call_count || 0, 10);
   const mcLimit = parseInt(bot.margin_call_limit || 0, 10);
-  const ladder = bot.dca_ladder || [];
-  const anchor = bot.avg_price > 0 ? bot.avg_price : price;
   const nextDrop = (bot.margin_config || [])[Math.min(mcCount, (bot.margin_config || []).length - 1)]?.drop ?? 0;
   // LIVE depth: how many safety orders are CURRENTLY held right now (not the
   // cumulative counter). = initial blended calls (1..sbm_start-1) + active sub-bins.
@@ -111,34 +109,6 @@ export default function TradingPair() {
   const holdingSubs = (bot.sub_positions_detail || []).filter((l) => l.is_subbeam).length;
   const hasAnyPos = (bot.position_qty || 0) > 0 || mcCount > 0;
   const heldDepth = hasAnyPos ? Math.min(mcCount, Math.max(0, (sbmStart - 1) + holdingSubs)) : 0;
-  const rearmCount = Math.max(0, mcCount - heldDepth);
-  // Re-buy trigger price for each RE-ARMED call. Reconstruct the DCA price at its
-  // level by chaining UP from the first pending ladder rung (same geometric chain
-  // the pending "Buy" rows use) so the user sees exactly where each re-armed call
-  // will re-buy on the next dip. Falls back to the live/avg anchor if no pending rung.
-  const rearmLevels = (() => {
-    const cfg = bot.margin_config || [];
-    const dropAt = (k) => parseFloat((cfg[Math.min(Math.max(k - 1, 0), cfg.length - 1)] || {}).drop || 0) || 0;
-    const realRearm = bot.rearm_subs || [];   // REAL flat subs w/ actual re-buy price (desc)
-    const p0 = ladder.length > 0 ? ladder[0].trigger_price : anchor;
-    const lvl0 = ladder.length > 0 ? ladder[0].level : mcCount;
-    const out = [];
-    for (let i = 0; i < rearmCount; i++) {
-      const cn = heldDepth + i + 1;
-      const real = realRearm[i];
-      let pr, tp = 0;
-      if (real && real.rebuy_price > 0) {
-        // Exact re-buy price for the specific sub-bin that booked profit.
-        pr = real.rebuy_price; tp = real.tp_pct || 0;
-      } else {
-        // Geometric fallback (no live flat-sub record yet).
-        pr = p0;
-        for (let k = lvl0; k > cn; k--) { const f = 1 - dropAt(k) / 100; if (f > 0) pr = pr / f; }
-      }
-      out.push({ cn, price: pr, tp, drop: dropAt(cn) });
-    }
-    return out;
-  })();
 
   const doRefresh = async () => {
     setSpinning(true);
@@ -307,26 +277,39 @@ export default function TradingPair() {
               </div>
             ))}
             {(() => {
-              // Ek hi list: re-armed + pending. Phir TRIGGER-ORDER me sajao —
-              // current price ke NEECHE wale (jo agli dip par pehle lagenge) upar,
-              // "minus"/upar-wale (current se upar) sabse niche. Fir C9 se re-number.
-              const amt = Number(bot.first_buy_amount) || 50;
-              const items = [
-                ...rearmLevels.map((r) => ({ price: r.price, drop: r.drop, amount: amt, total: null })),
-                ...ladder.map((l) => ({ price: l.trigger_price, drop: l.drop_pct, amount: l.amount_usdt, total: l.cumulative_usdt })),
-              ];
-              const below = items.filter((x) => price > 0 && x.price <= price).sort((a, b) => b.price - a.price);
-              // "minus"/above-current (re-armed) cards ko ladder se HATAO — sirf
-              // saaf descending next-buy ladder dikhao (C9 se, price ghatte kram me).
-              return below.map((x, i) => {
-                const cn = heldDepth + 1 + i;
+              // Poora pending ladder: held calls ke baad (mcLimit - heldDepth) rungs.
+              // Har rung pichhle se niche (geometric), margin_config ke drop% ke hisaab se.
+              // Isse total HAMESHA mcLimit (20/25/30 jo bhi config hai) dikhega — aur
+              // C15 ke baad seedha aur neeche wale levels (C16, C17...) continue honge.
+              const cfg = bot.margin_config || [];
+              const firstBuy = Number(bot.first_buy_amount) || 50;
+              const dbl = bot.open_position_double !== false;
+              const lastBuy = parseFloat(bot.last_buy_price || 0) || 0;
+              const anc = lastBuy > 0 ? lastBuy : (bot.avg_price > 0 ? bot.avg_price : price);
+              const rungs = [];
+              if (cfg.length > 0 && anc > 0) {
+                let lastP = anc;
+                let cum = parseFloat(bot.position_amount || 0) || firstBuy;
+                for (let lvl = heldDepth + 1; lvl <= mcLimit; lvl++) {
+                  const r = cfg[Math.min(lvl - 1, cfg.length - 1)] || {};
+                  const drop = parseFloat(r.drop || 2) || 2;
+                  const mult = parseFloat(r.multiplier || 2) || 2;
+                  const trig = lastP * (1 - drop / 100);
+                  const amount = dbl ? firstBuy * Math.pow(mult, lvl) : firstBuy;
+                  cum += amount;
+                  rungs.push({ cn: lvl, price: trig, drop, amount, total: cum });
+                  lastP = trig;
+                }
+              }
+              return rungs.map((x) => {
+                const cn = x.cn;
                 const dist = price > 0 && x.price > 0 ? ((price - x.price) / x.price) * 100 : 0;
                 return (
                   <div key={`lad-${cn}`} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 min-h-[46px]" style={{ background: "var(--surface)", border: "1px solid var(--lp-border)" }} data-testid={`lp-call-${cn}`}>
                     <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: BLUE_GRAD }}>C{cn}</div>
                     <div className="flex-1 min-w-0">
                       <div className="text-[10px] font-black leading-tight whitespace-nowrap" style={{ color: "var(--ink)" }}>Buy – Safety Order</div>
-                      <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(x.drop, 1)}% drop · ${fmtNum(x.amount, 0)}{x.total != null ? ` · Total $${fmtNum(x.total, 2)}` : " · re-buy on dip"}</div>
+                      <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(x.drop, 1)}% drop · ${fmtNum(x.amount, 0)} · Total ${fmtNum(x.total, 2)}</div>
                     </div>
                     <div className="text-right shrink-0">
                       <div className="font-display font-black text-[12px] tabular-nums whitespace-nowrap" style={{ color: "var(--ink)" }}>≤ {fmtNum(x.price, x.price > 100 ? 2 : 4)}</div>

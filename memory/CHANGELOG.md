@@ -272,3 +272,10 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 ## 2026-12-02 — Auto-Trigger Ladder: single top-reference drop% (consistent line-by-line)
 - User: re-armed section % was reversed (C9 -10% big at top, C13 -0.5% small at bottom) vs pending (grows downward) — looked confusing.
 - Fix (TradingPair.jsx): added shared `ladderTop` = highest price across re-armed + pending rungs; `dropFromTop(p)` measures every card's drop% from that ONE reference. Re-armed cards now show "-X% · re-buy on dip · TP +Y%" and pending cards use dropFromTop too. Result: drop% grows steadily 0%→~25% top→bottom across the whole ladder, never reverses. Compiled clean.
+
+## 2026-12-02 (cont-fork): Auto-Trigger Ladder — show FULL configured count, clean descending
+- User: margin config = 20 (or 25/30) safety orders, but ladder showed only 15; wanted deeper new rungs below C15 so total always = configured limit. Earlier the "minus"/re-armed (above-current) cards were confusing and were removed.
+- Fix (TradingPair.jsx, display-only): ladder no longer driven by backend dca_ladder / margin_call_count (which counts recycled calls and shrank pending rungs). Now builds rungs for levels heldDepth+1 .. mcLimit, chaining geometrically from last_buy_price (fallback avg/current) using each level's margin_config drop% + multiplier/amount — mirrors backend _compute_dca_ladder formula. Total displayed = held + (mcLimit - heldDepth) = mcLimit always. Each card: "-N% drop · $amt · Total $x", C(heldDepth+1)..C(mcLimit) in strict descending price order.
+- Removed dead code: rearmLevels/rearmCount block, unused ladder/anchor/nextDrop vars.
+- Verified: frontend compiles clean (24 pre-existing warnings). Runtime browser validation on live bot data pending user deploy.
+- Deploy: frontend build → git pull + yarn build + nginx reload.
