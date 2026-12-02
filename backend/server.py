@@ -1633,9 +1633,31 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0) -> list:
         r = cfg[min(i - 1, len(cfg) - 1)]
         return float(r.get("multiplier", 1.0) or 1.0)
 
-    # Reconstruct base (first-buy) price: last_buy == entry of the most recent filled order.
+    # Reconstruct base (first-buy) price. Anchor to a REAL currently-held fill and
+    # walk UP through only that fill's OWN rungs — NOT last_buy / (product over all
+    # margin_call_count drops). Once SBM recycling inflates margin_call_count, the
+    # old formula "undid" far more drops than the ladder actually has and projected
+    # the entry absurdly high (e.g. ZEC shown at $1,132 when it never traded >~$880).
     base = 0.0
-    if last_buy > 0 and mc_count > 0:
+    _held = sorted(
+        [sp for sp in (bot.get("sub_positions") or [])
+         if float(sp.get("qty", 0) or 0) > 0 and float(sp.get("entry0") or sp.get("buy_price") or 0) > 0],
+        key=lambda sp: float(sp.get("entry0") or sp.get("buy_price") or 0), reverse=True)
+    if _held:
+        # Shallowest (highest-price) held sub = closest to entry. Its REAL call number
+        # tells us exactly how many drops sit between the first buy and this fill.
+        sp0 = _held[0]
+        c = max(int(sp0.get("call", sbm_start) or sbm_start), 1)
+        anchor = float(sp0.get("entry0") or sp0.get("buy_price") or 0)
+        factor = 1.0
+        for k in range(1, c + 1):
+            f = 1 - drop_at(k) / 100.0
+            if f > 0:
+                factor *= f
+        if factor > 0 and anchor > 0:
+            base = anchor / factor
+    elif last_buy > 0 and mc_count > 0:
+        # No SBM subs held yet — safe to project from last_buy over the (small) count.
         factor = 1.0
         for k in range(1, mc_count + 1):
             f = 1 - drop_at(k) / 100.0
