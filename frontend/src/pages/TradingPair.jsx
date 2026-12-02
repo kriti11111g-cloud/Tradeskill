@@ -135,20 +135,10 @@ export default function TradingPair() {
         pr = p0;
         for (let k = lvl0; k > cn; k--) { const f = 1 - dropAt(k) / 100; if (f > 0) pr = pr / f; }
       }
-      out.push({ cn, price: pr, tp });
+      out.push({ cn, price: pr, tp, drop: dropAt(cn) });
     }
     return out;
   })();
-
-  // Shared ladder TOP price (highest level shown). Every card's drop% is measured
-  // from THIS single reference so the whole ladder reads consistently top→bottom:
-  // the % grows steadily as you go DOWN (re-armed → pending), never reverses.
-  const ladderTop = Math.max(
-    anchor || 0,
-    ...rearmLevels.map((r) => r.price || 0),
-    ...ladder.map((l) => l.trigger_price || 0),
-  );
-  const dropFromTop = (p) => (ladderTop > 0 && p > 0 ? (1 - p / ladderTop) * 100 : 0);
 
   const doRefresh = async () => {
     setSpinning(true);
@@ -316,14 +306,14 @@ export default function TradingPair() {
                 </div>
               </div>
             ))}
-            {rearmLevels.map(({ cn, price: rbPrice, tp }) => {
+            {rearmLevels.map(({ cn, price: rbPrice, tp, drop }) => {
               const dist = price > 0 && rbPrice > 0 ? ((price - rbPrice) / rbPrice) * 100 : 0;
               return (
                 <div key={`rearm-${cn}`} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 min-h-[46px]" style={{ background: "rgba(22,163,74,0.08)", border: "1px solid rgba(22,163,74,0.35)" }} data-testid={`lp-call-rearm-${cn}`}>
                   <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: "linear-gradient(135deg,#22C55E,#16A34A)" }}>C{cn}</div>
                   <div className="flex-1 min-w-0">
                     <div className="text-[10px] font-black leading-tight" style={{ color: "#16A34A" }}>Re-armed · Active</div>
-                    <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(dropFromTop(rbPrice), 1)}% · re-buy on dip{tp > 0 ? ` · TP +${fmtNum(tp, 2)}%` : ""}</div>
+                    <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(drop, 1)}% drop · re-buy on dip{tp > 0 ? ` · TP +${fmtNum(tp, 2)}%` : ""}</div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className="font-display font-black text-[12px] tabular-nums whitespace-nowrap" style={{ color: "#16A34A" }}>re-buy ≤ {fmtNum(rbPrice, rbPrice > 100 ? 2 : 4)}</div>
@@ -334,13 +324,13 @@ export default function TradingPair() {
             })}
             {ladder.map((lvl) => {
               const dist = price > 0 && lvl.trigger_price > 0 ? ((price - lvl.trigger_price) / lvl.trigger_price) * 100 : 0;
-              const dropFromAnchor = dropFromTop(lvl.trigger_price);
+              const stepDrop = lvl.drop_pct;
               return (
                 <div key={lvl.level} className="flex items-center gap-2 rounded-xl px-2.5 py-1.5 min-h-[46px]" style={{ background: "var(--surface)", border: "1px solid var(--lp-border)" }} data-testid={`lp-call-${lvl.level}`}>
                   <div className="w-7 h-7 rounded-lg flex items-center justify-center text-white font-display font-black text-[11px] shrink-0" style={{ background: BLUE_GRAD }}>C{lvl.level}</div>
                   <div className="flex-1 min-w-0">
                     <div className="text-[10px] font-black leading-tight whitespace-nowrap" style={{ color: "var(--ink)" }}>Buy – Safety Order</div>
-                    <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(dropFromAnchor, 1)}% · ${fmtNum(lvl.amount_usdt, 0)} · Total ${fmtNum(lvl.cumulative_usdt, 2)}</div>
+                    <div className="text-[9px] font-semibold tabular-nums whitespace-nowrap" style={{ color: "var(--text-mute)" }}>-{fmtNum(stepDrop, 1)}% drop · ${fmtNum(lvl.amount_usdt, 0)} · Total ${fmtNum(lvl.cumulative_usdt, 2)}</div>
                   </div>
                   <div className="text-right shrink-0">
                     <div className="font-display font-black text-[12px] tabular-nums whitespace-nowrap" style={{ color: "var(--ink)" }}>≤ {fmtNum(lvl.trigger_price, lvl.trigger_price > 100 ? 2 : 4)}</div>
