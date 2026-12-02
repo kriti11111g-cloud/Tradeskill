@@ -316,8 +316,9 @@ export default function TradingPair() {
                 ...ladder.map((l) => ({ price: l.trigger_price, drop: l.drop_pct, amount: l.amount_usdt, total: l.cumulative_usdt })),
               ];
               const below = items.filter((x) => price > 0 && x.price <= price).sort((a, b) => b.price - a.price);
-              const above = items.filter((x) => !(price > 0 && x.price <= price)).sort((a, b) => b.price - a.price);
-              return [...below, ...above].map((x, i) => {
+              // "minus"/above-current (re-armed) cards ko ladder se HATAO — sirf
+              // saaf descending next-buy ladder dikhao (C9 se, price ghatte kram me).
+              return below.map((x, i) => {
                 const cn = heldDepth + 1 + i;
                 const dist = price > 0 && x.price > 0 ? ((price - x.price) / x.price) * 100 : 0;
                 return (
