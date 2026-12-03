@@ -296,3 +296,9 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - User (admin/emergent test ID, ZEC): Entry $800.56 par C1 $802.93 dikh raha tha (C1 > Entry) — DCA me galat, Entry hamesha top hona chahiye. Cause: real fills chronological order me the; test/bounce ki wajah se 2nd buy pehle se upar fill hua.
 - Fix (get_bot): initial_fills ab price DESCENDING sort hote hain -> Entry = highest real fill, C1/C2 ghatate kram me. Real DCA bot me order already descending hota hai (no change); out-of-order test data me bhi clean ladder.
 - Verified: live API /bots/ZECUSDT -> Entry $802.93 >= C1 $800.56 >= C2 $780.99 >= C3 $757.56 (descending). No 500.
+
+## 2026-12-03 (cont-fork c): Executed orders ab apna REAL $ amount rakhte hain (config edit par change nahi)
+- User: C1..C8 agar $50 pe buy hue the, to config me amount $20/$10 karne par bhi un filled orders ko $50 hi dikhana chahiye (jo Binance pe actual buy hua); sirf pending (C9+) ko naya $20. Abhi har jagah naya amount dikh raha tha.
+- Fix: initial_fills ab {price, amount, qty} rakhte hain (real transaction se). _sub_position_breakdown executed initial orders (Entry + C1..C sbm_start-1) ke liye REAL amount+qty use karta hai; pending levels current config (first_buy x multiplier) use karte hain. Sub-bins (>=sbm_start) pehle se sp.amount (real) use karte the — unchanged.
+- Verified: synthetic (config $20, executed Entry-C3 = $50 frozen, pending C4+ = $20) + live API /bots/ZECUSDT real amounts dikhata hai, no 500.
+- Files: server.py _sub_position_breakdown + get_bot (fetch price+amount+quantity). Frontend reads amount_usdt — no change.

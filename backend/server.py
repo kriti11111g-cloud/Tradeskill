@@ -1675,14 +1675,20 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
     # REAL fill overrides reconstruction: the very first executed buy of the cycle
     # is the true Entry price — use it directly so we never show a value the coin
     # never traded at (e.g. ZEC Entry $893 when it never went above ~$881).
-    if initial_fills and float(initial_fills[0] or 0) > 0:
-        base = float(initial_fills[0])
+    # Each initial_fills item = {"price","amount","qty"} of a REAL executed buy.
+    if initial_fills and float((initial_fills[0] or {}).get("price", 0) or 0) > 0:
+        base = float(initial_fills[0]["price"])
 
     out = []
     # Base / first entry — the very first buy is NOT a margin call (it doesn't
     # increment margin_call_count), but it IS part of the averaged position, so
     # show it as the first Initial Safety Order card and include it in the average.
-    base_qty = (first_buy / base) if base > 0 else 0.0
+    # Executed order → show the REAL $ amount & qty actually bought (NOT the current
+    # config), so editing first-buy / margin $ later does NOT rewrite filled orders.
+    _f0 = initial_fills[0] if (initial_fills and float((initial_fills[0] or {}).get("price", 0) or 0) > 0) else None
+    base_amt = float(_f0["amount"]) if (_f0 and float(_f0.get("amount", 0) or 0) > 0) else first_buy
+    base_qty = (float(_f0["qty"]) if (_f0 and float(_f0.get("qty", 0) or 0) > 0)
+                else ((base_amt / base) if base > 0 else 0.0))
     out.append({
         "level": 0,
         "filled": avg_price > 0,
@@ -1690,7 +1696,7 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
         "disabled": False,
         "entry_price": round(base, 8) if base > 0 else 0,
         "qty": round(base_qty, 6),
-        "amount_usdt": round(first_buy, 2),
+        "amount_usdt": round(base_amt, 2),
         "tp_pct": round(wtp, 2),
         "tp_price": round(base * (1 + wtp / 100.0), 8) if base > 0 else 0,
         "drop_pct": 0,
@@ -1710,14 +1716,18 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
         f = 1 - d / 100.0
         # Prefer the REAL executed fill for this call; only reconstruct when the
         # order hasn't actually filled yet (pending future level).
-        real_px = float(initial_fills[i]) if (i < len(initial_fills) and float(initial_fills[i] or 0) > 0) else 0.0
-        if real_px > 0:
-            entry = real_px
+        _fi = initial_fills[i] if (i < len(initial_fills) and float((initial_fills[i] or {}).get("price", 0) or 0) > 0) else None
+        if _fi:
+            # Executed → real price + real $ amount + real qty (frozen at buy time).
+            entry = float(_fi["price"])
+            amt = float(_fi["amount"]) if float(_fi.get("amount", 0) or 0) > 0 else first_buy * (mult_at(i) if mult_at(i) > 0 else 1.0)
+            qty = float(_fi["qty"]) if float(_fi.get("qty", 0) or 0) > 0 else ((amt / entry) if entry > 0 else 0.0)
         else:
+            # Pending/future → use the CURRENT config amount & reconstructed price.
             entry = price * f if (price > 0 and not disabled and f > 0) else 0.0
-        amt = first_buy * (mult_at(i) if mult_at(i) > 0 else 1.0)
+            amt = first_buy * (mult_at(i) if mult_at(i) > 0 else 1.0)
+            qty = (amt / entry) if entry > 0 else 0.0
         tp_pct = float(tps[i - 1]) if i - 1 < len(tps) else wtp
-        qty = (amt / entry) if entry > 0 else 0.0
         out.append({
             "level": i, "filled": i <= mc_count, "is_subbeam": False,
             "disabled": disabled, "entry_price": round(entry, 8) if entry > 0 else 0,
@@ -1956,14 +1966,20 @@ async def get_bot(symbol: str, user: dict = Depends(get_current_user)):
             _buys = await db.transactions.find(
                 {"user_id": user["id"], "symbol": symbol.upper(), "side": "BUY",
                  "created_at": {"$gte": _entry_ev["created_at"]}},
-                {"_id": 0, "price": 1, "created_at": 1}).sort("created_at", 1).to_list(_sbm_start)
+                {"_id": 0, "price": 1, "amount": 1, "quantity": 1, "created_at": 1}).sort("created_at", 1).to_list(_sbm_start)
             # A DCA ladder only averages DOWN, so the Entry card is the HIGHEST-price
             # real fill and C1, C2 … descend from it. Sort fills descending so the
             # cards are always a clean ladder (Entry >= C1 >= C2 …) even if the real
             # buys arrived slightly out of order (test trades / quick bounces).
+            # Keep each fill's REAL $ amount + qty so already-executed orders keep the
+            # amount they actually bought with (editing first-buy/margin $ later must
+            # NOT rewrite filled orders — only pending levels use the new config).
             initial_fills = sorted(
-                [float(b.get("price", 0) or 0) for b in _buys if float(b.get("price", 0) or 0) > 0],
-                reverse=True)
+                [{"price": float(b.get("price", 0) or 0),
+                  "amount": float(b.get("amount", 0) or 0),
+                  "qty": float(b.get("quantity", 0) or 0)}
+                 for b in _buys if float(b.get("price", 0) or 0) > 0],
+                key=lambda x: x["price"], reverse=True)
     except Exception:
         initial_fills = []
     merged["sub_positions_detail"] = _sub_position_breakdown(merged, current_price=live_px, initial_fills=initial_fills)
