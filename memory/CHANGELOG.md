@@ -302,3 +302,9 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - Fix: initial_fills ab {price, amount, qty} rakhte hain (real transaction se). _sub_position_breakdown executed initial orders (Entry + C1..C sbm_start-1) ke liye REAL amount+qty use karta hai; pending levels current config (first_buy x multiplier) use karte hain. Sub-bins (>=sbm_start) pehle se sp.amount (real) use karte the — unchanged.
 - Verified: synthetic (config $20, executed Entry-C3 = $50 frozen, pending C4+ = $20) + live API /bots/ZECUSDT real amounts dikhata hai, no 500.
 - Files: server.py _sub_position_breakdown + get_bot (fetch price+amount+quantity). Frontend reads amount_usdt — no change.
+
+## 2026-12-03 (cont-fork d): Flat sub-bin re-buy ab CURRENT config amount leta hai
+- User: agar sub (e.g. C8) pehle $50 pe bana, profit book karke flat ho gaya, aur beech me config amount $20 kar diya — to re-buy $20 (naya config) se hona chahiye, purana $50 nahi.
+- Pehle: _bot_tick FLAT re-buy block stored sp.amount ($50) use karta tha.
+- Fix (_bot_tick): re-buy ab rebuy_amt = first_buy x _get_margin_rule(bot, sp_call-1).multiplier (CURRENT config) use karta hai; sp.amount bhi naye value par update hota hai taaki SBM card naya amount dikhaye.
+- Verified: syntax + synthetic (config $20 -> C8 re-buy $20, pehle $50 tha). Live re-buy deploy ke baad effect me aayega.

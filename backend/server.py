@@ -3944,10 +3944,17 @@ async def _bot_tick(bot: dict):
                     sp["reentry_low"] = new_low; r_low = new_low; changed = True
                 rebound = r_low * (1 + dca_callback / 100.0)
                 if r_low > 0 and price >= rebound and (sp_ceiling <= 0 or price < sp_ceiling):
+                    # Re-buy uses the CURRENT config amount (first_buy × this call's
+                    # multiplier), NOT the amount stored when the sub was first opened.
+                    # So if the user lowered first-buy / margin $ (e.g. 50 → 20) while
+                    # this sub was flat, the recycle re-buys at the NEW $20.
+                    _rebuy_mult = _get_margin_rule(bot, max(sp_call - 1, 0))["multiplier"]
+                    rebuy_amt = first_buy * (_rebuy_mult if _rebuy_mult > 0 else 1.0)
                     try:
                         txn = await _execute_trade(user_id=user_id, symbol=symbol, side="BUY",
-                                                   usdt_amount=sp_amount, source="bot")
+                                                   usdt_amount=rebuy_amt, source="bot")
                         sp["state"] = "holding"
+                        sp["amount"] = round(rebuy_amt, 2)   # card ab naya amount dikhaye
                         sp["buy_price"] = float(txn.get("price", price))
                         sp["qty"] = float(txn.get("quantity", 0))
                         sp["reentry_low"] = 0.0; sp["peak"] = 0.0
