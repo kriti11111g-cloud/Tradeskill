@@ -291,3 +291,8 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - Verified: synthetic test (Entry 900.57 reconstructed → 878.0 real); live API /bots/ZECUSDT (admin demo) 200 OK, Entry real fill dikhata hai, no 500.
 - Files: server.py _sub_position_breakdown (initial_fills param) + get_bot (fetch fills). Frontend Trades.jsx already reads entry_price — no change needed.
 - Deploy: backend restart (+ frontend harmless). git pull + restart tradeskill-backend.
+
+## 2026-12-03 (cont-fork b): SBM initial ladder — Entry hamesha highest (C1 > Entry fix)
+- User (admin/emergent test ID, ZEC): Entry $800.56 par C1 $802.93 dikh raha tha (C1 > Entry) — DCA me galat, Entry hamesha top hona chahiye. Cause: real fills chronological order me the; test/bounce ki wajah se 2nd buy pehle se upar fill hua.
+- Fix (get_bot): initial_fills ab price DESCENDING sort hote hain -> Entry = highest real fill, C1/C2 ghatate kram me. Real DCA bot me order already descending hota hai (no change); out-of-order test data me bhi clean ladder.
+- Verified: live API /bots/ZECUSDT -> Entry $802.93 >= C1 $800.56 >= C2 $780.99 >= C3 $757.56 (descending). No 500.

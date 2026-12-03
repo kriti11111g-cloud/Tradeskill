@@ -1957,7 +1957,13 @@ async def get_bot(symbol: str, user: dict = Depends(get_current_user)):
                 {"user_id": user["id"], "symbol": symbol.upper(), "side": "BUY",
                  "created_at": {"$gte": _entry_ev["created_at"]}},
                 {"_id": 0, "price": 1, "created_at": 1}).sort("created_at", 1).to_list(_sbm_start)
-            initial_fills = [float(b.get("price", 0) or 0) for b in _buys]
+            # A DCA ladder only averages DOWN, so the Entry card is the HIGHEST-price
+            # real fill and C1, C2 … descend from it. Sort fills descending so the
+            # cards are always a clean ladder (Entry >= C1 >= C2 …) even if the real
+            # buys arrived slightly out of order (test trades / quick bounces).
+            initial_fills = sorted(
+                [float(b.get("price", 0) or 0) for b in _buys if float(b.get("price", 0) or 0) > 0],
+                reverse=True)
     except Exception:
         initial_fills = []
     merged["sub_positions_detail"] = _sub_position_breakdown(merged, current_price=live_px, initial_fills=initial_fills)
