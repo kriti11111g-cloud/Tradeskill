@@ -265,6 +265,17 @@ export default function TradingPair() {
             </div>
           </div>
 
+          {(bot.stop_reason || bot.last_trade_error) && (
+            <div
+              className="mb-2.5 rounded-lg px-2.5 py-2 text-[11px] font-semibold leading-snug"
+              style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.35)", color: "var(--bad)" }}
+              data-testid="lp-stop-reason"
+            >
+              <span className="font-black">⚠ Next buy on hold: </span>
+              {bot.stop_reason || bot.last_trade_error}
+            </div>
+          )}
+
           {/* Call cards */}
           <div className="space-y-1.5">
             {Array.from({ length: heldDepth }, (_, i) => (

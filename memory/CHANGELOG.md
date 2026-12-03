@@ -339,3 +339,9 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - User (video): SBM card me numbers me gaps the (C5 ke baad C7, phir C12, C16) aur ek duplicate C4 — confusing. Chahiye: ek-ke-neeche-ek serial (C4,C5,C6...), aur jab koi call complete ho to neeche wala uski jagah le (C5 done -> C6 becomes C5).
 - Fix: sub-bin disp_level wapas sbm_start+idx (sequential resequence by price). Held subs contiguous C4,C5,C6... dikhte hain; real engine call `real_call` me preserved. No gaps, no duplicates.
 - Verified: synthetic (real calls 4,5,7,8,12,16 -> display C4-C9 contiguous, no gaps/dupes) + syntax + restart. No frontend change (uses level).
+
+## 2026-12-03 (cont-fork j): "Why not buying" wajah ab visible (insufficient-balance banner with open position)
+- User (live ZEC): C12-C16 executed ho gaye par C17 par ruk gaya (price C17-C19 se neeche phir bhi no buy). Classic sign: wallet balance C16 ke baad khatam -> C17 ke liye paisa nahi -> engine stop_reason "Insufficient balance for DCA" set karke retry karta hai.
+- Root UI gap: stop_reason/last_trade_error banner sirf !hasPos (no position) par dikhta tha. Bot ke paas position hone par wajah CHHUPI rehti thi -> user ko lagta "bug hai, buy nahi ho raha".
+- Fix: Trades.jsx banner ab position hone par bhi dikhta hai ("Next order on hold: ..."). TradingPair.jsx (Live Position) ladder ke upar naya red banner "Next buy on hold: <reason>" (data-testid lp-stop-reason).
+- Verified: frontend clean compile. Ab insufficient-balance / last error user ko turant dikhega. No backend change.
