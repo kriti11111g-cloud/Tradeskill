@@ -1761,16 +1761,16 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
         if entry > 0 and not disabled:
             price = entry   # only real rungs move the ladder down
 
-    # --- SUB-BINS: show a card ONLY for each sub-position that has ACTUALLY been
-    #     bought and is currently HELD, with its REAL call number (C11, C12 … up to
-    #     C100 — no projected/pending cards). As soon as a new call fills, its card
-    #     appears here automatically; when it sells (flat) the card drops and
-    #     re-appears when it re-buys. Sorted by price (deepest held last). ---
+    # --- SUB-BINS: show a card for each ACTIVELY-HELD sub-position, RESEQUENCED into a
+    #     clean contiguous ladder (C4, C5, C6 …) by price — NO gaps, NO duplicates.
+    #     Only bought (holding) subs appear; when one completes/sells, the ones below
+    #     shift up (e.g. C5 done -> C6 becomes C5). As a new call fills it appears at
+    #     the end of the sequence. real_call keeps the true engine call for reference. ---
     real_list = [sp for sp in (bot.get("sub_positions") or [])
                  if str(sp.get("state", "") or "") == "holding" and float(sp.get("qty", 0) or 0) > 0]
     real_list.sort(key=lambda sp: float(sp.get("entry0") or sp.get("buy_price") or 0), reverse=True)
     for idx, sp in enumerate(real_list):
-        disp_level = int(sp.get("call", sbm_start + idx) or (sbm_start + idx))
+        disp_level = sbm_start + idx        # sequential, no gaps / no duplicates
         entry = float(sp.get("buy_price", 0) or 0)
         qty = float(sp.get("qty", 0) or 0)
         amt = float(sp.get("amount", 0) or 0)

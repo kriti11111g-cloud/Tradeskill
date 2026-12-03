@@ -334,3 +334,8 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - User clarify: pending/projected cards NAHI chahiye. Sirf jab call ACTUALLY buy ho tab uska card bane (C11 buy -> C11 card; C12 buy -> C12 card), real call number se, C100 tak.
 - Reverted the "projected cards up to limit" change. _sub_position_breakdown sub-bin section ab sirf holding subs (real call number) dikhata hai; flat/sold subs nahi (re-buy par auto wapas). Depth unlimited (sub_positions pe based).
 - Verified: synthetic (holding C10,C11,C50,C100 + flat C12 -> cards C10,C11,C50,C100; C12 absent) + syntax + restart. No frontend change.
+
+## 2026-12-03 (cont-fork i): SBM cards — clean SEQUENTIAL numbering (no gaps, no duplicates)
+- User (video): SBM card me numbers me gaps the (C5 ke baad C7, phir C12, C16) aur ek duplicate C4 — confusing. Chahiye: ek-ke-neeche-ek serial (C4,C5,C6...), aur jab koi call complete ho to neeche wala uski jagah le (C5 done -> C6 becomes C5).
+- Fix: sub-bin disp_level wapas sbm_start+idx (sequential resequence by price). Held subs contiguous C4,C5,C6... dikhte hain; real engine call `real_call` me preserved. No gaps, no duplicates.
+- Verified: synthetic (real calls 4,5,7,8,12,16 -> display C4-C9 contiguous, no gaps/dupes) + syntax + restart. No frontend change (uses level).
