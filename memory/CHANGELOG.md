@@ -329,3 +329,8 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - Fix: disp_level ab REAL call number (sp['call']) use karta hai. Holding subs apne true call (C9, C11, C12 ...) se dikhte hain, gaps ke saath (flat wale absent). Count/badge unchanged (sirf label truthful).
 - Verified: synthetic (C5,C6 flat + C9-C12 holding -> cards C9,C10,C11,C12 real_call match) + syntax + restart. Frontend C${level} label + is_subbeam split -> no frontend change.
 - Deploy: git pull + restart tradeskill-backend.
+
+## 2026-12-03 (cont-fork h): SBM sub cards — ONLY executed (held) subs, real call, any depth (C100)
+- User clarify: pending/projected cards NAHI chahiye. Sirf jab call ACTUALLY buy ho tab uska card bane (C11 buy -> C11 card; C12 buy -> C12 card), real call number se, C100 tak.
+- Reverted the "projected cards up to limit" change. _sub_position_breakdown sub-bin section ab sirf holding subs (real call number) dikhata hai; flat/sold subs nahi (re-buy par auto wapas). Depth unlimited (sub_positions pe based).
+- Verified: synthetic (holding C10,C11,C50,C100 + flat C12 -> cards C10,C11,C50,C100; C12 absent) + syntax + restart. No frontend change.
