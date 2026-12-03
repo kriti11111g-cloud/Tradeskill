@@ -284,19 +284,32 @@ export default function TradingPair() {
               const cfg = bot.margin_config || [];
               const firstBuy = Number(bot.first_buy_amount) || 50;
               const dbl = bot.open_position_double !== false;
+              // Anchor = DEEPEST EXECUTED order ka REAL entry price (jaise C10 $781.93),
+              // taaki agla pending call (C11) usse theek config drop% (1%) neeche aaye.
+              // bot.last_buy_price kabhi sub-bin fills se neeche khisak jaata hai, isliye
+              // usse anchor karne par ek extra step lag jaata tha (766 vs 774 wala bug).
+              const _det = bot.sub_positions_detail || [];
+              const _filled = _det.filter((l) => l.filled && Number(l.entry_price) > 0);
+              const _deepest = _filled.length
+                ? _filled.reduce((a, b) => (Number(b.level) > Number(a.level) ? b : a))
+                : null;
               const lastBuy = parseFloat(bot.last_buy_price || 0) || 0;
-              const anc = lastBuy > 0 ? lastBuy : (bot.avg_price > 0 ? bot.avg_price : price);
+              const anc = _deepest
+                ? Number(_deepest.entry_price)
+                : (lastBuy > 0 ? lastBuy : (bot.avg_price > 0 ? bot.avg_price : price));
+              // Pehla pending call = deepest EXECUTED level ke theek baad (C10 -> C11).
+              const startLevel = _deepest ? Number(_deepest.level) : heldDepth;
               const rungs = [];
               if (cfg.length > 0 && anc > 0) {
                 let lastP = anc;
                 let cum = parseFloat(bot.position_amount || 0) || firstBuy;
                 // Cumulative % drop entry (C1) se — har level ke per-step drops ka jod.
                 let cumDrop = 0;
-                for (let l = 1; l <= heldDepth; l++) {
+                for (let l = 1; l <= startLevel; l++) {
                   const rr = cfg[Math.min(l - 1, cfg.length - 1)] || {};
                   cumDrop += parseFloat(rr.drop || 0) || 0;
                 }
-                for (let lvl = heldDepth + 1; lvl <= mcLimit; lvl++) {
+                for (let lvl = startLevel + 1; lvl <= mcLimit; lvl++) {
                   const r = cfg[Math.min(lvl - 1, cfg.length - 1)] || {};
                   const drop = parseFloat(r.drop || 2) || 2;
                   const mult = parseFloat(r.multiplier || 2) || 2;

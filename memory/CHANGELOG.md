@@ -308,3 +308,9 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - Pehle: _bot_tick FLAT re-buy block stored sp.amount ($50) use karta tha.
 - Fix (_bot_tick): re-buy ab rebuy_amt = first_buy x _get_margin_rule(bot, sp_call-1).multiplier (CURRENT config) use karta hai; sp.amount bhi naye value par update hota hai taaki SBM card naya amount dikhaye.
 - Verified: syntax + synthetic (config $20 -> C8 re-buy $20, pehle $50 tha). Live re-buy deploy ke baad effect me aayega.
+
+## 2026-12-03 (cont-fork e): Ladder anchor fix — next call ab deepest EXECUTED entry se exactly 1 step neeche
+- User (ZEC): C10 entry $781.93, par next pending C11 $766.49 dikha raha tha (~2% gap) jabki config 1% hai; C11 ~$774 (1% below C10) hona chahiye tha. Label "-1% step" sahi tha, price galat.
+- Cause (TradingPair.jsx ladder builder): anchor = bot.last_buy_price, jo sub-bin fills/level offset ki wajah se deepest executed order ke displayed entry se match nahi karta tha -> ek extra step shift.
+- Fix: anchor ab sub_positions_detail me se DEEPEST filled order ka real entry_price hai; pending loop us level ke theek baad se start hota hai (startLevel+1). Ab C(n+1) = C(n)_entry x (1 - configured drop%).
+- Verified: live API ZECUSDT -> deepest C3 $757.56, next C4 = $734.83 (= 757.56 x 0.97, exactly 1 step; pehle last_buy_price $780.99 se galat anchor hota tha). Frontend clean compile.
