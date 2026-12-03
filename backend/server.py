@@ -1761,15 +1761,17 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
         if entry > 0 and not disabled:
             price = entry   # only real rungs move the ladder down
 
-    # --- SUB-BINS: show ONLY the CURRENTLY-ACTIVE (holding) sub-positions,
-    #     RENUMBERED sequentially by price so the count matches the SBM badge
-    #     exactly (buy -> +1, target-hit sell -> -1). Flat (sold, waiting to re-buy)
-    #     records are NOT shown — when a flat sub re-buys it re-appears as active. ---
+    # --- SUB-BINS: show every CURRENTLY-HELD sub-position with its REAL call number
+    #     (C4, C11, C12 …), NOT a resequenced index. Earlier we renumbered as
+    #     sbm_start+idx, so when some middle calls were flat (sold), the deeper held
+    #     calls (e.g. C11/C12) collapsed onto lower labels and the card appeared to
+    #     stop at C10 — hiding genuinely-executed orders from the admin. Showing the
+    #     real call keeps the display truthful to what actually filled on the exchange. ---
     real_list = [sp for sp in (bot.get("sub_positions") or [])
                  if str(sp.get("state", "") or "") == "holding" and float(sp.get("qty", 0) or 0) > 0]
     real_list.sort(key=lambda sp: float(sp.get("entry0") or sp.get("buy_price") or 0), reverse=True)
     for idx, sp in enumerate(real_list):
-        disp_level = sbm_start + idx
+        disp_level = int(sp.get("call", sbm_start + idx) or (sbm_start + idx))
         entry = float(sp.get("buy_price", 0) or 0)
         qty = float(sp.get("qty", 0) or 0)
         amt = float(sp.get("amount", 0) or 0)

@@ -322,3 +322,10 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - Verified: synthetic (deepest held 781.93 w/ polluted last_buy 795 + flat sub -> anchor 781.93, C11 774.11) + live API ZECUSDT (next_buy 736.43 = deepest held 759.21 x 0.97), no 500.
 - Files: server.py (_dca_anchor_price helper, _bot_tick anchor, get_bot next_buy). No frontend change.
 - Deploy: git pull + restart tradeskill-backend (frontend build harmless).
+
+## 2026-12-03 (cont-fork g): SBM card ab REAL call number dikhata hai (executed deep calls chhup nahi rahe)
+- User (admin concern): ek user ke bot ne sub-position buy ki (balance se), par SBM card me wo dikhi nahi; card C10 par ruk raha tha jabki C11/C12 bhi executed the. Admin ko asli executed calls ka pata hona zaroori (warna loss).
+- Root cause: _sub_position_breakdown sub-bins ko disp_level = sbm_start+idx (resequenced) se label karta tha. Beech ke calls flat (sold) hone par deeper held calls (C11/C12) lower labels (C9/C10) par collapse ho jaate the -> card C10 par ruka dikhta tha, real executions chhup jaate the.
+- Fix: disp_level ab REAL call number (sp['call']) use karta hai. Holding subs apne true call (C9, C11, C12 ...) se dikhte hain, gaps ke saath (flat wale absent). Count/badge unchanged (sirf label truthful).
+- Verified: synthetic (C5,C6 flat + C9-C12 holding -> cards C9,C10,C11,C12 real_call match) + syntax + restart. Frontend C${level} label + is_subbeam split -> no frontend change.
+- Deploy: git pull + restart tradeskill-backend.
