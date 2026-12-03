@@ -284,3 +284,10 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - User: har card par entry (C1) se cumulative total drop% chahiye (C1=2%, C2=4% ... C10=20% jab har step 2%), na ki sirf per-step.
 - Fix (TradingPair.jsx): ladder builder me cumDrop = sum of per-step drops from level 1..lvl (held levels bhi pre-summed). Card subtitle ab: "-N% step · -M% from entry · $amt". Per-step aur cumulative dono visible.
 - Verified: clean compile. Runtime verification user deploy ke baad pending.
+
+## 2026-12-03 (cont-fork): SBM "Order Entry" ab REAL buy price dikhata hai ($893 bug fix)
+- User (ZEC, prod screenshot): Initial Safety Orders card par Entry = $893 dikh raha tha jabki ZEC 1 week me $893 gaya hi nahi (max ~$881). Cause: _sub_position_breakdown Entry + C1..C4 ko geometric drops reverse karke RECONSTRUCT karta tha; SBM recycling ne inflated base diya.
+- Fix: get_bot ab current cycle ke REAL executed buy fills nikalta hai — latest "first_buy" bot_event = cycle start, uske baad ke pehle sbm_start BUY transactions (price) = Entry + C1..C(sbm_start-1). Ye initial_fills _sub_position_breakdown ko paas hote hain; base + initial level entries ab ACTUAL fill price use karte hain (filled orders). Pending/future levels abhi bhi last real price se reconstruct hote hain. Graceful fallback to reconstruction agar event/txn na mile.
+- Verified: synthetic test (Entry 900.57 reconstructed → 878.0 real); live API /bots/ZECUSDT (admin demo) 200 OK, Entry real fill dikhata hai, no 500.
+- Files: server.py _sub_position_breakdown (initial_fills param) + get_bot (fetch fills). Frontend Trades.jsx already reads entry_price — no change needed.
+- Deploy: backend restart (+ frontend harmless). git pull + restart tradeskill-backend.

@@ -1606,12 +1606,16 @@ def _compute_dca_ladder(bot: dict, current_price: float = 0.0) -> list:
     return ladder
 
 
-def _sub_position_breakdown(bot: dict, current_price: float = 0.0) -> list:
+def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills: list = None) -> list:
     """Full per-sub-position breakdown for the SBM card: each safety-order level
     1..margin_call_limit with its own Entry Price, Position Size (qty + USDT) and
     Take-Profit target price. Uses real fills from bot['sub_positions'] when available
     (calls >= SUB_POSITION_START), else reconstructs the geometric DCA ladder from the
-    base (first-buy) price so pending/early levels still show their independent target."""
+    base (first-buy) price so pending/early levels still show their independent target.
+    initial_fills = REAL executed buy prices of the current cycle (index 0 = first
+    Entry buy, 1 = C1, 2 = C2 ...) so the Entry/initial cards show the ACTUAL price
+    the order filled at instead of a reconstructed (possibly impossible) value."""
+    initial_fills = initial_fills or []
     cfg = bot.get("margin_config") or DEFAULT_MARGIN_CONFIG
     if not cfg:
         return []
@@ -1668,6 +1672,11 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0) -> list:
             base = last_buy / factor
     if base <= 0:
         base = avg_price if avg_price > 0 else (last_buy if last_buy > 0 else float(current_price or 0))
+    # REAL fill overrides reconstruction: the very first executed buy of the cycle
+    # is the true Entry price — use it directly so we never show a value the coin
+    # never traded at (e.g. ZEC Entry $893 when it never went above ~$881).
+    if initial_fills and float(initial_fills[0] or 0) > 0:
+        base = float(initial_fills[0])
 
     out = []
     # Base / first entry — the very first buy is NOT a margin call (it doesn't
@@ -1699,7 +1708,13 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0) -> list:
         d = drop_at(i)
         disabled = d >= 100.0          # 100% drop = call is OFF (not a real $0 level)
         f = 1 - d / 100.0
-        entry = price * f if (price > 0 and not disabled and f > 0) else 0.0
+        # Prefer the REAL executed fill for this call; only reconstruct when the
+        # order hasn't actually filled yet (pending future level).
+        real_px = float(initial_fills[i]) if (i < len(initial_fills) and float(initial_fills[i] or 0) > 0) else 0.0
+        if real_px > 0:
+            entry = real_px
+        else:
+            entry = price * f if (price > 0 and not disabled and f > 0) else 0.0
         amt = first_buy * (mult_at(i) if mult_at(i) > 0 else 1.0)
         tp_pct = float(tps[i - 1]) if i - 1 < len(tps) else wtp
         qty = (amt / entry) if entry > 0 else 0.0
@@ -1928,7 +1943,24 @@ async def get_bot(symbol: str, user: dict = Depends(get_current_user)):
         live_px = 0.0
     merged["current_price"] = round(live_px, 6) if live_px else 0
     merged["dca_ladder"] = _compute_dca_ladder(merged, current_price=live_px)
-    merged["sub_positions_detail"] = _sub_position_breakdown(merged, current_price=live_px)
+    # Real executed buy prices of the CURRENT cycle → truthful Entry / initial cards.
+    # The latest "first_buy" event marks the cycle start; the first `sbm_start` BUY
+    # fills after it are Entry + C1..C(sbm_start-1) in order (sub-bins start later).
+    initial_fills: list = []
+    try:
+        _sbm_start = int(merged.get("sub_position_start") or SUB_POSITION_START)
+        _entry_ev = await db.bot_events.find_one(
+            {"user_id": user["id"], "symbol": symbol.upper(), "kind": "first_buy"},
+            sort=[("created_at", -1)])
+        if _entry_ev and _entry_ev.get("created_at"):
+            _buys = await db.transactions.find(
+                {"user_id": user["id"], "symbol": symbol.upper(), "side": "BUY",
+                 "created_at": {"$gte": _entry_ev["created_at"]}},
+                {"_id": 0, "price": 1, "created_at": 1}).sort("created_at", 1).to_list(_sbm_start)
+            initial_fills = [float(b.get("price", 0) or 0) for b in _buys]
+    except Exception:
+        initial_fills = []
+    merged["sub_positions_detail"] = _sub_position_breakdown(merged, current_price=live_px, initial_fills=initial_fills)
     # RE-ARMED sub-bins: sub-positions that booked profit and are now FLAT, waiting
     # to re-buy on the next dip + green-bounce. Expose each with its OWN real re-buy
     # price so the ladder shows exactly where that specific call (C5, C6 …) will buy
