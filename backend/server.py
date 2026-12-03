@@ -1524,6 +1524,27 @@ DEFAULT_BOT_CFG = {
 }
 
 
+def _dca_anchor_price(bot: dict, avg_price: float = 0.0) -> float:
+    """Anchor for the NEXT safety-order trigger = the DEEPEST order currently HELD
+    (the lowest held buy price). In Sub-Bin Mode a shallower sub-bin re-buy would
+    otherwise overwrite last_buy_price and pull the next ladder call to the wrong
+    level — so the displayed ladder (which anchors on the deepest held entry) and
+    the live engine disagreed, and the safety order never fired even though price
+    had crossed the shown trigger. Anchoring on the deepest held order keeps
+    engine == display and matches the user's rule ("agla call deepest/last
+    executed buy se X% neeche"). Falls back to the last fill, then blended avg."""
+    held = [float(sp.get("buy_price", 0) or 0)
+            for sp in (bot.get("sub_positions") or [])
+            if str(sp.get("state", "")) == "holding" and float(sp.get("buy_price", 0) or 0) > 0]
+    if held:
+        return min(held)
+    lbp = float(bot.get("last_buy_price", 0) or 0)
+    if lbp > 0:
+        return lbp
+    return float(avg_price or bot.get("avg_price", 0) or 0)
+
+
+
 def _get_margin_rule(bot: dict, round_idx: int) -> dict:
     """Return the {drop, multiplier} rule for the given DCA round (0-indexed).
     Falls back to the last rule if round_idx exceeds the config length."""
@@ -1885,15 +1906,13 @@ async def get_bot(symbol: str, user: dict = Depends(get_current_user)):
     tp_callback = float(merged.get("whole_take_profit_callback", 0) or 0)
 
     tp_trigger = avg_price * (1 + tp_ratio / 100.0) if avg_price > 0 else 0.0
-    next_buy = float(merged.get("next_buy_price", 0) or 0)
-    if next_buy == 0:
-        # Fallback: anchor to the LAST BUY PRICE and use the current margin-call
-        # drop% (same as the live engine) so the shown next-buy matches the trigger.
-        _lbp = float(merged.get("last_buy_price", 0) or 0)
-        _anc = _lbp if _lbp > 0 else avg_price
-        if _anc > 0:
-            _d = _get_margin_rule(merged, mc_count)["drop"]
-            next_buy = _anc * (1 - _d / 100.0)
+    # Shown next-buy ALWAYS recomputed from the deepest-held anchor + current drop%
+    # so it exactly equals the live engine's trigger (no stale/mismatched value).
+    next_buy = 0.0
+    _anc = _dca_anchor_price(merged, avg_price)
+    if _anc > 0:
+        _d = _get_margin_rule(merged, mc_count)["drop"]
+        next_buy = _anc * (1 - _d / 100.0)
 
     # === Trailing trigger states =====================================
     # tp_armed  → price crossed take-profit target, bot is chasing the peak
@@ -3770,14 +3789,11 @@ async def _bot_tick(bot: dict):
     # tick (not read from the stored next_buy_price) so that editing a LIVE bot's
     # margin drop % takes effect immediately on the next safety order.
     _next_rule_now = _get_margin_rule(bot, int(bot.get("margin_call_count", 0) or 0))
-    # Anchor the next safety order to the LAST BUY PRICE — the user's rule: "jahan
-    # last call buy hua, wahaan se drop% gire to agla call fire ho". Chaining from
-    # the last FILL (not the blended average, which sits ABOVE the last fill)
-    # spaces calls DOWNWARD as price falls instead of bunching them near the top
-    # and engaging the whole fund up high. Matches the displayed DCA ladder
-    # (_compute_dca_ladder). Falls back to avg_price only if no last fill yet.
-    _last_buy_px = float(bot.get("last_buy_price", 0.0) or 0)
-    _dca_anchor = _last_buy_px if _last_buy_px > 0 else avg_price
+    # Anchor the next safety order to the DEEPEST order currently held (lowest buy
+    # price), NOT the chronologically-last fill — a shallower sub-bin re-buy would
+    # otherwise shift last_buy_price and the next ladder call fired at the wrong
+    # level (or never, because display != engine). See _dca_anchor_price.
+    _dca_anchor = _dca_anchor_price(bot, avg_price)
     next_buy = _dca_anchor * (1 - _next_rule_now["drop"] / 100.0) if _dca_anchor > 0 else 0.0
     peak = float(bot.get("peak_price", 0.0) or 0)
     trough = float(bot.get("dca_bottom_price", 0.0) or 0)

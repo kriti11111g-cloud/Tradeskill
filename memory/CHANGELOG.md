@@ -314,3 +314,11 @@ RULE: Direct referral, trading commission & support income only to ACTIVE upline
 - Cause (TradingPair.jsx ladder builder): anchor = bot.last_buy_price, jo sub-bin fills/level offset ki wajah se deepest executed order ke displayed entry se match nahi karta tha -> ek extra step shift.
 - Fix: anchor ab sub_positions_detail me se DEEPEST filled order ka real entry_price hai; pending loop us level ke theek baad se start hota hai (startLevel+1). Ab C(n+1) = C(n)_entry x (1 - configured drop%).
 - Verified: live API ZECUSDT -> deepest C3 $757.56, next C4 = $734.83 (= 757.56 x 0.97, exactly 1 step; pehle last_buy_price $780.99 se galat anchor hota tha). Frontend clean compile.
+
+## 2026-12-03 (cont-fork f): CRITICAL — engine DCA anchor = deepest HELD order (display==engine, call now fires)
+- User (live tradeskill.in ZEC): C11 trigger $774.11 displayed; price fell ~1.9% below it with buy_in_callback 0.1% green bounce, but engine did NOT buy. Everything looked crossed but no fill.
+- Root cause: _bot_tick anchored next_buy on bot.last_buy_price. In Sub-Bin Mode a shallower sub-bin re-buy overwrites last_buy_price, so the engine's REAL trigger diverged from the displayed ladder (which anchors on deepest executed entry). Engine's real trigger sat lower/elsewhere -> price never crossed the ENGINE's trigger -> no buy, while UI showed it crossed.
+- Fix: new _dca_anchor_price(bot) = min(buy_price of currently HELD sub_positions); fallback last_buy -> avg. Used in BOTH _bot_tick (live trigger) and get_bot (shown next_buy). Now engine trigger == displayed ladder == deepest held order x (1-drop%). Matches user rule and the frontend ladder anchor.
+- Verified: synthetic (deepest held 781.93 w/ polluted last_buy 795 + flat sub -> anchor 781.93, C11 774.11) + live API ZECUSDT (next_buy 736.43 = deepest held 759.21 x 0.97), no 500.
+- Files: server.py (_dca_anchor_price helper, _bot_tick anchor, get_bot next_buy). No frontend change.
+- Deploy: git pull + restart tradeskill-backend (frontend build harmless).
