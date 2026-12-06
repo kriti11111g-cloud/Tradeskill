@@ -486,3 +486,9 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
 - Fix (server.py _bot_tick TAKE PROFIT block): compute holding-sub qty/cost → base_qty = position_qty − sub_qty; base_avg = (position_qty×avg_price − sub_cost)/base_qty. TP now triggers on base_avg×(1+TP%), sells ONLY base_qty with cost_basis=base_avg, then rewrites main position_qty/avg_price/position_amount to the REMAINING subs' own weighted cost. Sub-bins keep selling individually (unchanged). One Shot stops only when nothing is left (no held subs). No-subs case = identical to before (backward compatible).
 - Verified: syntax OK, /bots 200, synthetic math (blended 100 vs base_avg 108: OLD trigger 101.25 would dump at loss; NEW trigger 109.35 sells base in profit; subs sell at own 91.12/96.19).
 - NEEDS LIVE VALIDATION after deploy (real Binance fills can't be tested in preview).
+
+## 2026-12-06 (cont-21): One Shot sirf BASE calls tak — SBM active hone par block
+- User req: One Shot sirf upar ke average (base) calls tak kaam kare. Agar Sub-Bin Mode start ho gaya hai to One Shot block ho aur message dikhe.
+- Fix (server.py set_bot_mode /bots/{symbol}/mode): tmode=="oneshot" par guard — agar sub_positions non-empty OR margin_call_count >= sub_position_start, to HTTP 409 with Hindi message "Aap abhi One Shot nahi kar sakte — is bot ka Sub-Bin Mode start ho chuka hai. One Shot sirf base (average) calls tak hi kaam karta hai." Cycle mode hamesha allowed.
+- Frontend: Trades.jsx ke dono handlers (switchMode line ~319, main-card handleAction line ~696) already e.response.data.detail toast mein dikhate hain — no UI change needed.
+- Verified via real endpoint: SBM-active throwaway bot -> 409 msg; base-only bot -> 200; cycle -> 200. Test bots DB se cleanup kiye.

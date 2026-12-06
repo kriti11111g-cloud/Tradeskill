@@ -2246,6 +2246,18 @@ async def set_bot_mode(symbol: str, body: dict, user: dict = Depends(get_current
     tmode = str(body.get("mode", "")).lower()
     if tmode not in ("cycle", "oneshot"):
         raise HTTPException(400, "mode must be 'cycle' or 'oneshot'")
+    bot = await db.bots.find_one({"user_id": user["id"], "symbol": symbol})
+    if bot is None:
+        raise HTTPException(404, "Bot not found")
+    # One Shot sirf BASE (average wale) calls tak hi allowed hai. Agar Sub-Bin Mode
+    # start ho chuka hai (koi sub-bin bana hai, ya calls sub_position_start tak pahunch
+    # gaye hain) to One Shot block — warna One Shot poori position ek saath band kar deta.
+    if tmode == "oneshot":
+        _subs = bot.get("sub_positions") or []
+        _mc = int(bot.get("margin_call_count", 0) or 0)
+        _sbm_start = int(bot.get("sub_position_start") or SUB_POSITION_START)
+        if len(_subs) > 0 or _mc >= _sbm_start:
+            raise HTTPException(409, "Aap abhi One Shot nahi kar sakte — is bot ka Sub-Bin Mode start ho chuka hai. One Shot sirf base (average) calls tak hi kaam karta hai.")
     r = await db.bots.update_one(
         {"user_id": user["id"], "symbol": symbol},
         {"$set": {"trade_mode": tmode,
