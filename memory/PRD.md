@@ -446,3 +446,10 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
 - Verified: ARBUSDT list `floating_pnl` −64.05 == detail sum of filled cards −64.05; ZEC render +$0.33 (+0.55%) = 0.074×815.32−60. Screenshot: main card renders clean.
 - Note: for heavily-recycled bots the breakdown may enumerate <100% of position_qty; main now matches whatever the SBM detail shows (the reported bug). Deeper lot-enumeration completeness is a separate future item.
 - Deploy: Save-to-Github + git pull + yarn build + restart tradeskill-backend.
+
+## 2026-12-06 (cont-16b): REVERTED cont-16 — main card keeps engine avg-cost P&L (correct)
+- cont-16 made the main card = sum of reconstructed held lots. On investigation this was WRONG: initial_fills are reconstructed from BUY txns since first_buy and do NOT subtract coins already sold, so held_qty could EXCEED actual position_qty (dev ZEC: lot held_qty 0.074 > real position_qty 0.054), producing wrong P&L (even wrong sign: +0.33 vs true −0.74).
+- GROUND TRUTH: engine maintains avg_price as proper weighted AVG-COST (server.py _execute_trade: BUY → weighted avg; SELL → remove sold units at avg, keep avg). So `position_qty × (live − avg_price)` IS the correct, Binance-consistent unrealized P&L. The main card was already right.
+- Why main (−5.85) < SBM detail sum (−10.07): avg-cost nets the realized scalp profits into the basis, so the whole-position loss is smaller than naively summing each held lot's gross loss (which double-counts coins already sold at profit). The main card is the authoritative total.
+- Whole-position SELL gate (line ~4070): `price > avg_price` required → cycle only fully closes when net (incl. booked scalp profits) is break-even/profit. Sub-bins sell only above their OWN entry. So the bot does NOT sell at a net loss.
+- REVERTED: Trades.jsx main card floating back to qty×(live−avg); removed list_bots held block, detail held fields, and `_held_floating`. Kept `_reconstruct_initial_fills` (used by SBM per-card display) and cont-15 per-card P&L.
