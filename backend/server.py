@@ -242,7 +242,7 @@ BOT_WALLET_DEPOSIT_ADDRESS = os.environ.get("BOT_WALLET_DEPOSIT_ADDRESS",
 WITHDRAW_FEE_USDT = float(os.environ.get("WITHDRAW_FEE_USDT", "2"))
 WITHDRAW_MIN_USDT = float(os.environ.get("WITHDRAW_MIN_USDT", "10"))
 # Sub-position mode: Call 5 se aage har margin call alag sub-position banti hai
-SUB_POSITION_START = int(os.environ.get("SUB_POSITION_START", "5"))
+SUB_POSITION_START = int(os.environ.get("SUB_POSITION_START", "4"))
 
 DEPOSIT_WATCH_INTERVAL = int(os.environ.get("DEPOSIT_WATCH_INTERVAL", "15"))  # backup poller
 EVENT_SCAN_INTERVAL = int(os.environ.get("EVENT_SCAN_INTERVAL", "2"))  # primary event scanner
@@ -430,7 +430,7 @@ class BotConfigIn(BaseModel):
     whole_take_profit_callback: float = 0.25
     buy_in_callback: float = 0.25
     trade_method: Literal["Cycle", "One-Shot"] = "One-Shot"
-    sub_position_start: int = 5
+    sub_position_start: int = 4
     sub_take_profit_callback: float = 0.25
     margin_config: Optional[List[MarginRule]] = None
     sub_position_tps: Optional[List[float]] = None
@@ -1513,7 +1513,7 @@ DEFAULT_BOT_CFG = {
     "buy_in_callback": 0.25,
     "trade_method": "One-Shot",
     "trade_mode": "oneshot",
-    "sub_position_start": 5,
+    "sub_position_start": 4,
     "sub_take_profit_callback": 0.25,
     "margin_config": DEFAULT_MARGIN_CONFIG,
     "status": "stopped",
@@ -2055,7 +2055,7 @@ async def upsert_bot(symbol: str, cfg: BotConfigIn, user: dict = Depends(get_cur
     tps = [float(x) for x in (cfg.sub_position_tps or [])][:limit]
     while len(tps) < limit:
         tps.append(float(cfg.whole_take_profit_ratio or 1.5))
-    sbm_start = max(2, min(limit, int(cfg.sub_position_start or 5)))
+    sbm_start = max(2, min(limit, int(cfg.sub_position_start or 4)))
     doc = {
         "user_id": user["id"],
         "symbol": symbol,
@@ -7631,6 +7631,19 @@ async def startup():
                       "open_position_double": False}},
         )
         await db.migrations.insert_one({"_id": "oneshot_default_v1", "applied_at": iso(now_utc())})
+
+    # One-time: base average = Entry..C3 only (4 calls); sub-bins start at C4.
+    # Older bots had sub_position_start=5 (base was Entry..C4). Set to 4 everywhere
+    # it was 5 or missing. Only affects FUTURE safety-order classification — already
+    # bought/held calls stay where they are.
+    if not await db.migrations.find_one({"_id": "sub_start_4_v1"}):
+        await db.bots.update_many(
+            {"$or": [{"sub_position_start": 5}, {"sub_position_start": None},
+                     {"sub_position_start": {"$exists": False}}]},
+            {"$set": {"sub_position_start": 4}},
+        )
+        await db.migrations.insert_one({"_id": "sub_start_4_v1", "applied_at": iso(now_utc())})
+
 
     # One-time backfill: add counter-party UID to OLD P2P notes that predate the
     # "UID in note" change (runs once, tracked via migrations flag).

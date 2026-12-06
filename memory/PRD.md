@@ -498,3 +498,11 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
 - One Shot button locked hone par: gray (opacity 0.45, cursor not-allowed), Lock icon (lucide) dikhata hai, click par confirm modal nahi kholta — sirf toast "Sub-Bin Mode active hai — One Shot sirf base (average) calls tak hi kaam karta hai."
 - Button grid ke neeche chhota note (data-testid bot-oneshot-locked-note-{symbol}): "Sub-Bin Mode active — One Shot sirf base calls tak. Abhi locked hai."
 - Verified via screenshot (throwaway ZZZLOCK bot seeded+deleted): locked bot -> gray button + note + toast + no modal; non-SBM bot (ZEC) -> One Shot normal/clickable.
+
+## 2026-12-06 (cont-23): Base average = Entry..C3 only (sub_position_start 5 -> 4)
+- User: average sirf Entry,C1,C2,C3 (4 calls) hona chahiye; C4 se aage sab independent sub-bin ("C3 ke baad saara sub-bin").
+- Change: SUB_POSITION_START env default 5->4; BotConfigIn.sub_position_start 5->4; DEFAULT_BOT_CFG 5->4; config-save clamp `or 5`->`or 4`.
+- Sub creation rule unchanged (call_num >= sub_position_start). Ab C4 (call_num=4) >= 4 => sub-bin; C3 (3<4) => base. Base = Entry+C1+C2+C3.
+- Migration sub_start_4_v1 (startup): sab bots jinke sub_position_start 5/None/missing the -> 4. Verified: 71/71 bots ab start=4, backend clean restart, /bots 200.
+- Sirf FUTURE safety-order classification affect karta hai; already-held calls jahan hain wahin rehte hain.
+- NOTE: preview only — user ko apne server par deploy karna hoga (git pull + build + restart).
