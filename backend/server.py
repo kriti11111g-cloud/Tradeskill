@@ -1834,6 +1834,7 @@ async def list_bots(user: dict = Depends(get_current_user)):
             "_id": {"symbol": "$symbol", "side": "$side"},
             "count": {"$sum": 1},
             "profit_sum": {"$sum": {"$ifNull": ["$profit", 0]}},
+            "amount_sum": {"$sum": {"$ifNull": ["$amount", 0]}},
             "first_at": {"$min": "$created_at"},
             "last_at": {"$max": "$created_at"},
         }},
@@ -1843,12 +1844,15 @@ async def list_bots(user: dict = Depends(get_current_user)):
         s = stats_by_sym.setdefault(sym, {
             "lifetime_buy_count": 0, "lifetime_sell_count": 0,
             "cumulative_profit": 0.0, "first_at": None, "last_at": None,
+            "buy_amount": 0.0, "sell_amount": 0.0,
         })
         if side == "BUY":
             s["lifetime_buy_count"] = a["count"]
+            s["buy_amount"] = float(a.get("amount_sum", 0) or 0)
         elif side == "SELL":
             s["lifetime_sell_count"] = a["count"]
             s["cumulative_profit"] = round(a["profit_sum"], 4)
+            s["sell_amount"] = float(a.get("amount_sum", 0) or 0)
         s["first_at"] = min(filter(None, [s["first_at"], a["first_at"]]), default=None)
         s["last_at"] = max(filter(None, [s["last_at"], a["last_at"]]), default=None)
 
@@ -1907,6 +1911,13 @@ async def list_bots(user: dict = Depends(get_current_user)):
         rng = range_by_sym.get(r["symbol"], {})
         r["first_trade_at"] = rng.get("first_at")
         r["last_trade_at"] = rng.get("last_at")
+        # Net P&L (all trades on this coin) = position value − net cash deployed.
+        # net_invested = total USDT spent on BUYs − total USDT received from SELLs.
+        # Frontend computes: net_pnl = position_qty × live − net_invested. This is
+        # the irrefutable cash-in vs cash-out result and matches the exchange total
+        # (realized + unrealized), unlike Floating P&L which is unrealized only.
+        r["net_invested"] = round(lt.get("buy_amount", 0.0) - lt.get("sell_amount", 0.0), 4)
+        r["realized_profit"] = lt.get("cumulative_profit", 0.0)
     return rows
 
 

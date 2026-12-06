@@ -453,3 +453,12 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
 - Why main (−5.85) < SBM detail sum (−10.07): avg-cost nets the realized scalp profits into the basis, so the whole-position loss is smaller than naively summing each held lot's gross loss (which double-counts coins already sold at profit). The main card is the authoritative total.
 - Whole-position SELL gate (line ~4070): `price > avg_price` required → cycle only fully closes when net (incl. booked scalp profits) is break-even/profit. Sub-bins sell only above their OWN entry. So the bot does NOT sell at a net loss.
 - REVERTED: Trades.jsx main card floating back to qty×(live−avg); removed list_bots held block, detail held fields, and `_held_floating`. Kept `_reconstruct_initial_fills` (used by SBM per-card display) and cont-15 per-card P&L.
+
+## 2026-12-06 (cont-17): Main card "Net all" = total P&L of all trades (cash-in vs cash-out)
+- Verified first (critical): avg-cost REPLAY from every transaction EXACTLY matches engine position_qty & avg_price for all bots (XRP/UNI 78 txns exact). So the main card Floating P&L (unrealized = qty×(live−avg)) was already CORRECT & Binance-consistent; the SBM per-card SUM overstates (per-lot notionals double-count).
+- User ask: main card should show total P&L of ALL trades so far (match Binance overview), not just unrealized.
+- SHIPPED: added "Net all" on the main bot card = position_value − net_invested, where net_invested = Σ(all BUY amount) − Σ(all SELL amount) lifetime. This is the irrefutable cash-flow total (realized + unrealized), matches the exchange.
+  - Backend list_bots: lifetime aggregation now also sums `amount` per side → returns `net_invested` + `realized_profit` per bot (no extra query).
+  - Frontend Trades.jsx BotRow: netPnl = qty×live − net_invested; shown as small green/red "Net all: ±$X" line under Floating P&L. data-testid `bot-netpnl-{symbol}`.
+- Verified screenshot: ZEC dev → Floating −$1.05 (−2.34%) + Net all +$83.41; API cross-checked across 15 bots.
+- Floating P&L (unrealized) kept as-is alongside. Company 25% fee logic untouched.

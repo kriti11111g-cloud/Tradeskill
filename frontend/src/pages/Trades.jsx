@@ -603,6 +603,12 @@ function BotRow({ bot, onDone }) {
   const floating = hasPos ? qty * live - qty * avg : 0;
   const floatPct = hasPos && avg > 0 ? ((live - avg) / avg) * 100 : 0;
   const negative = floating < 0;
+  // Net P&L (all trades on this coin) = current position value − net cash deployed
+  // (total USDT spent on buys − total received from sells). This is the irrefutable
+  // cash-in vs cash-out result (realized + unrealized) and matches the exchange total.
+  const netInvested = typeof bot.net_invested === "number" ? bot.net_invested : null;
+  const netPnl = hasPos && netInvested !== null ? qty * live - netInvested : null;
+  const netNeg = (netPnl || 0) < 0;
   const round = bot.cycles_completed || 0; // eslint-disable-line no-unused-vars
   const mode = bot.trade_mode || "cycle";
   const sym = bot.symbol.replace(/USDT$/, "");
@@ -768,6 +774,11 @@ function BotRow({ bot, onDone }) {
               <span className="text-[10.5px] font-bold"> ({negative ? "" : "+"}{fmtNum(floatPct, 2)}%)</span>
             )}
           </div>
+          {hasPos && netPnl !== null && (
+            <div className="text-[9.5px] font-bold tabular-nums leading-tight mt-0.5" style={{ color: netNeg ? "var(--bad)" : "var(--good)" }} data-testid={`bot-netpnl-${bot.symbol}`}>
+              Net all: {netNeg ? "-" : "+"}${fmtNum(Math.abs(netPnl), 2)}
+            </div>
+          )}
         </div>
         <div className="text-right">
           <div className="text-[10px] font-semibold" style={{ color: "var(--text-mute)" }}>Position</div>
