@@ -547,6 +547,22 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
               </div>
             </div>
 
+            {/* Total P&L across ALL held calls = position_qty × (live − avg cost).
+                This is the authoritative live loss/profit of everything currently
+                held (matches the exchange). Adding each card below can differ
+                because the first calls share one average + some coins already sold. */}
+            {hasPos && (
+              <div className="mt-3 rounded-xl px-3.5 py-2.5 flex items-center justify-between"
+                style={{ background: (qty * curPx - qty * avg) < 0 ? "rgba(239,68,68,0.08)" : "rgba(16,185,129,0.08)",
+                         border: `1px solid ${(qty * curPx - qty * avg) < 0 ? "rgba(239,68,68,0.35)" : "rgba(16,185,129,0.35)"}` }}>
+                <div className="text-[11px] font-black uppercase tracking-wide" style={{ color: "var(--text-mute)" }}>Total P&amp;L · all calls</div>
+                <div className="text-[18px] font-black tabular-nums" style={{ color: (qty * curPx - qty * avg) < 0 ? "var(--bad)" : "var(--good)" }} data-testid="sbm-total-pnl">
+                  {(qty * curPx - qty * avg) < 0 ? "-" : "+"}${fmtNum(Math.abs(qty * curPx - qty * avg), 2)}
+                  {avg > 0 && <span className="text-[11px] font-bold"> ({((curPx - avg) / avg) * 100 >= 0 ? "+" : ""}{fmtNum(((curPx - avg) / avg) * 100, 2)}%)</span>}
+                </div>
+              </div>
+            )}
+
             {/* Initial safety orders (calls 1..start-1) — blend into averaged entry */}
             {initialLevels.length > 0 && (
               <div className="mt-4">
@@ -603,12 +619,6 @@ function BotRow({ bot, onDone }) {
   const floating = hasPos ? qty * live - qty * avg : 0;
   const floatPct = hasPos && avg > 0 ? ((live - avg) / avg) * 100 : 0;
   const negative = floating < 0;
-  // Net P&L (all trades on this coin) = current position value − net cash deployed
-  // (total USDT spent on buys − total received from sells). This is the irrefutable
-  // cash-in vs cash-out result (realized + unrealized) and matches the exchange total.
-  const netInvested = typeof bot.net_invested === "number" ? bot.net_invested : null;
-  const netPnl = hasPos && netInvested !== null ? qty * live - netInvested : null;
-  const netNeg = (netPnl || 0) < 0;
   const round = bot.cycles_completed || 0; // eslint-disable-line no-unused-vars
   const mode = bot.trade_mode || "cycle";
   const sym = bot.symbol.replace(/USDT$/, "");
@@ -774,11 +784,6 @@ function BotRow({ bot, onDone }) {
               <span className="text-[10.5px] font-bold"> ({negative ? "" : "+"}{fmtNum(floatPct, 2)}%)</span>
             )}
           </div>
-          {hasPos && netPnl !== null && (
-            <div className="text-[9.5px] font-bold tabular-nums leading-tight mt-0.5" style={{ color: netNeg ? "var(--bad)" : "var(--good)" }} data-testid={`bot-netpnl-${bot.symbol}`}>
-              Net all: {netNeg ? "-" : "+"}${fmtNum(Math.abs(netPnl), 2)}
-            </div>
-          )}
         </div>
         <div className="text-right">
           <div className="text-[10px] font-semibold" style={{ color: "var(--text-mute)" }}>Position</div>

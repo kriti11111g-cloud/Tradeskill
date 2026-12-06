@@ -462,3 +462,11 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
   - Frontend Trades.jsx BotRow: netPnl = qty×live − net_invested; shown as small green/red "Net all: ±$X" line under Floating P&L. data-testid `bot-netpnl-{symbol}`.
 - Verified screenshot: ZEC dev → Floating −$1.05 (−2.34%) + Net all +$83.41; API cross-checked across 15 bots.
 - Floating P&L (unrealized) kept as-is alongside. Company 25% fee logic untouched.
+
+## 2026-12-06 (cont-18): SBM detail "TOTAL P&L · all calls" header + removed main-card "Net all"
+- User: remove the "all profit" (the green "Net all" line added in cont-17) and instead show the FULL current total loss of all held calls at the top when opening a coin.
+- SHIPPED (Trades.jsx):
+  (a) Removed "Net all" line + its computation from the main BotRow card (cont-17 frontend reverted; backend net_invested/realized_profit fields left, harmless/unused).
+  (b) Added a prominent "TOTAL P&L · all calls" bar at the top of the SBM modal = position_qty × (live − avg_price) with %, red/green. data-testid `sbm-total-pnl`. This is the authoritative avg-cost total (replay-verified = exchange).
+- Verified screenshot: ZEC dev → header "TOTAL P&L · all calls −$0.72 (−1.59%)".
+- KNOWN INCONSISTENCY (not yet fixed): the per-card "Average (All)" and per-card P&L come from RECONSTRUCTED initial fills, whose avg (~810.82) ≠ engine true avg_price (~828.98). So summing the cards ≠ the top total. Top total is correct; cards are for reference. NEXT: align initial-card basis to engine avg_price so cards reconcile exactly with the top total.
