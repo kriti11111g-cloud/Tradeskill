@@ -4022,56 +4022,76 @@ async def _bot_tick(bot: dict):
         if acted:
             return
 
-    # === TAKE PROFIT (trailing) ===
-    # Peak arms once price crosses the TP target. After arming, the trailing
-    # pullback sell stays ACTIVE even if price falls back below the target —
-    # so a spike to +1.6% followed by a drop still books profit (e.g. at +1.3%).
-    tp_trigger = avg_price * (1 + tp_ratio / 100.0)
-    if price >= tp_trigger and price > peak:
-        await db.bots.update_one(
-            {"user_id": user_id, "symbol": symbol},
-            {"$set": {"peak_price": price}},
-        )
-        peak = price
-    if peak > 0:
-        pullback_trigger = peak * (1 - tp_callback / 100.0)
-        if price <= pullback_trigger and price > avg_price and can_sell:
-            try:
-                round_num = mc_count + 1
-                await _execute_trade(
-                    user_id=user_id, symbol=symbol, side="SELL",
-                    quantity=position_qty, source="bot",
-                )
-                await db.bot_events.insert_one({
-                    "id": str(uuid.uuid4()), "user_id": user_id, "symbol": symbol,
-                    "kind": "take_profit", "round": round_num, "price": price,
-                    "peak": peak, "created_at": iso(now_utc()),
-                })
-                logger.info(f"bot {symbol}: TAKE PROFIT sold at {price} (peak {peak})")
-                # ONE SHOT mode: profit book hote hi bot ruk jata hai — re-buy nahi.
-                # Mode One-Shot hi rehta hai (permanent) taaki restart par dobara set na karna pade.
-                if _is_oneshot(bot):
-                    await db.bots.update_one(
-                        {"user_id": user_id, "symbol": symbol},
-                        {"$set": {"status": "stopped", "trade_mode": "oneshot", "trade_method": "One-Shot",
-                                  "stopped_at": iso(now_utc())}})
-                    await db.bot_events.insert_one({
-                        "id": str(uuid.uuid4()), "user_id": user_id, "symbol": symbol,
-                        "kind": "oneshot_complete", "created_at": iso(now_utc()),
-                    })
-                    logger.info(f"bot {symbol}: ONE SHOT complete — bot stopped, no re-buy")
-            except _TradeError as e:
-                logger.warning(f"bot {symbol}: TP sell failed: {e.msg}")
-            return
-        if price <= avg_price:
-            # Crashed below entry — disarm TP so DCA logic can take over below
+    # === TAKE PROFIT (trailing) — BASE POSITION ONLY ===
+    # The averaged base calls (Entry..C{sub_position_start-1}) share ONE average and
+    # sell together at base_avg + TP%. Independently-managed SUB-BINS are NEVER
+    # force-sold here — each sub sells only above its OWN entry (handled above). So no
+    # call is ever sold below the price it was bought at.
+    _hold_subs = [sp for sp in (sub_positions or [])
+                  if str(sp.get("state", "") or "") == "holding" and float(sp.get("qty", 0) or 0) > 0]
+    _sub_qty = sum(float(sp.get("qty", 0) or 0) for sp in _hold_subs)
+    _sub_cost = sum(float(sp.get("qty", 0) or 0) * float(sp.get("buy_price", 0) or 0) for sp in _hold_subs)
+    base_qty = position_qty - _sub_qty
+    base_cost = position_qty * avg_price - _sub_cost
+    base_avg = (base_cost / base_qty) if base_qty > 1e-9 else 0.0
+    if base_qty > 1e-9 and base_avg > 0:
+        tp_trigger = base_avg * (1 + tp_ratio / 100.0)
+        if price >= tp_trigger and price > peak:
             await db.bots.update_one(
                 {"user_id": user_id, "symbol": symbol},
-                {"$set": {"peak_price": 0.0}},
+                {"$set": {"peak_price": price}},
             )
-            peak = 0.0
-        else:
-            return  # armed — holding, waiting for pullback to hit
+            peak = price
+        if peak > 0:
+            pullback_trigger = peak * (1 - tp_callback / 100.0)
+            if price <= pullback_trigger and price > base_avg and can_sell:
+                try:
+                    round_num = mc_count + 1
+                    # Sell ONLY the base quantity, booked against the base average.
+                    await _execute_trade(
+                        user_id=user_id, symbol=symbol, side="SELL",
+                        quantity=base_qty, source="bot", cost_basis=base_avg,
+                    )
+                    # After the base sells, the main position must reflect the REMAINING
+                    # sub-bins at their OWN true cost (not the old blended avg_price).
+                    if _sub_qty > 1e-9:
+                        await db.bots.update_one(
+                            {"user_id": user_id, "symbol": symbol},
+                            {"$set": {"position_qty": _sub_qty,
+                                      "avg_price": (_sub_cost / _sub_qty),
+                                      "position_amount": _sub_cost,
+                                      "peak_price": 0.0}})
+                    await db.bot_events.insert_one({
+                        "id": str(uuid.uuid4()), "user_id": user_id, "symbol": symbol,
+                        "kind": "take_profit", "round": round_num, "price": price,
+                        "peak": peak, "created_at": iso(now_utc()),
+                    })
+                    logger.info(f"bot {symbol}: BASE TAKE PROFIT sold {base_qty} at {price} (base_avg {base_avg}, peak {peak})")
+                    # ONE SHOT: stop ONLY when nothing is left (no held sub-bins). If subs
+                    # are still open, the bot keeps running so each sub can sell at its own
+                    # profit; it stops after the last sub sells (handled in the sub logic).
+                    if _is_oneshot(bot) and _sub_qty <= 1e-9:
+                        await db.bots.update_one(
+                            {"user_id": user_id, "symbol": symbol},
+                            {"$set": {"status": "stopped", "trade_mode": "oneshot", "trade_method": "One-Shot",
+                                      "stopped_at": iso(now_utc())}})
+                        await db.bot_events.insert_one({
+                            "id": str(uuid.uuid4()), "user_id": user_id, "symbol": symbol,
+                            "kind": "oneshot_complete", "created_at": iso(now_utc()),
+                        })
+                        logger.info(f"bot {symbol}: ONE SHOT complete — bot stopped, no re-buy")
+                except _TradeError as e:
+                    logger.warning(f"bot {symbol}: base TP sell failed: {e.msg}")
+                return
+            if price <= base_avg:
+                # Crashed below the base average — disarm TP so DCA logic can take over.
+                await db.bots.update_one(
+                    {"user_id": user_id, "symbol": symbol},
+                    {"$set": {"peak_price": 0.0}},
+                )
+                peak = 0.0
+            else:
+                return  # armed — holding, waiting for pullback to hit
 
     # === TRAILING DCA / MARGIN CALL BUY ================================
     # Instead of buying the instant `next_buy` is crossed, we wait for the

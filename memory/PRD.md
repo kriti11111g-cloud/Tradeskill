@@ -479,3 +479,10 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
   - "Average (All)" now shows baseAvg (engine-true) instead of the reconstructed initAvg.
   - Result: Σ(all card P&L) = basePortion + Σ(sub P&L) = position_qty×(live−avg_price) = the top "Total P&L" header = exchange. Math proven + screenshot verified (ZEC base-only: Entry −$0.15 == top −$0.15; Average(All) $856.13 = engine avg).
 - Top "Total P&L · all calls" header unchanged (authoritative). Company 25% fee logic untouched.
+
+## 2026-12-06 (cont-20): FIX — whole-position Take-Profit no longer dumps sub-bins at a loss
+- Bug (user: One Shot sold 5-6 subs together at a loss): the whole-position TP (_bot_tick ~line 4029) triggered at `blended avg_price × (1+TP%)` and sold the ENTIRE position_qty (base + all sub-bins) at once. Because cheap sub-bin buys drag the blended avg DOWN, the trigger fired BELOW the base calls' true cost → high base calls sold at a loss. One Shot didn't cause it (it's just a mode); the whole-TP fires in both modes.
+- User choice (confirmed): base calls (Entry..C{sub_start-1}) average together & sell at base_avg+TP%; every other (sub-bin) call sells ONLY above its OWN entry — no call sold below its buy.
+- Fix (server.py _bot_tick TAKE PROFIT block): compute holding-sub qty/cost → base_qty = position_qty − sub_qty; base_avg = (position_qty×avg_price − sub_cost)/base_qty. TP now triggers on base_avg×(1+TP%), sells ONLY base_qty with cost_basis=base_avg, then rewrites main position_qty/avg_price/position_amount to the REMAINING subs' own weighted cost. Sub-bins keep selling individually (unchanged). One Shot stops only when nothing is left (no held subs). No-subs case = identical to before (backward compatible).
+- Verified: syntax OK, /bots 200, synthetic math (blended 100 vs base_avg 108: OLD trigger 101.25 would dump at loss; NEW trigger 109.35 sells base in profit; subs sell at own 91.12/96.19).
+- NEEDS LIVE VALIDATION after deploy (real Binance fills can't be tested in preview).
