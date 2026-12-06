@@ -492,3 +492,9 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
 - Fix (server.py set_bot_mode /bots/{symbol}/mode): tmode=="oneshot" par guard — agar sub_positions non-empty OR margin_call_count >= sub_position_start, to HTTP 409 with Hindi message "Aap abhi One Shot nahi kar sakte — is bot ka Sub-Bin Mode start ho chuka hai. One Shot sirf base (average) calls tak hi kaam karta hai." Cycle mode hamesha allowed.
 - Frontend: Trades.jsx ke dono handlers (switchMode line ~319, main-card handleAction line ~696) already e.response.data.detail toast mein dikhate hain — no UI change needed.
 - Verified via real endpoint: SBM-active throwaway bot -> 409 msg; base-only bot -> 200; cycle -> 200. Test bots DB se cleanup kiye.
+
+## 2026-12-06 (cont-22): One Shot button disable + locked note (frontend)
+- Trades.jsx main card: naya flag oneShotLocked = (mode!='oneshot') && (sub_positions.length>0 OR margin_call_count>=sub_position_start) — backend guard se exact match.
+- One Shot button locked hone par: gray (opacity 0.45, cursor not-allowed), Lock icon (lucide) dikhata hai, click par confirm modal nahi kholta — sirf toast "Sub-Bin Mode active hai — One Shot sirf base (average) calls tak hi kaam karta hai."
+- Button grid ke neeche chhota note (data-testid bot-oneshot-locked-note-{symbol}): "Sub-Bin Mode active — One Shot sirf base calls tak. Abhi locked hai."
+- Verified via screenshot (throwaway ZZZLOCK bot seeded+deleted): locked bot -> gray button + note + toast + no modal; non-SBM bot (ZEC) -> One Shot normal/clickable.

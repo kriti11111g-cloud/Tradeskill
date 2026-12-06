@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Plus, BookOpen, ChevronRight, CalendarDays, MoreVertical, ArrowRight, ArrowLeft, RefreshCw, Send, TrendingUp, Database, HelpCircle, Link2, Layers, Target, CheckCircle2, Clock, X, AlertTriangle } from "lucide-react";
+import { Plus, BookOpen, ChevronRight, CalendarDays, MoreVertical, ArrowRight, ArrowLeft, RefreshCw, Send, TrendingUp, Database, HelpCircle, Link2, Layers, Target, CheckCircle2, Clock, X, AlertTriangle, Lock } from "lucide-react";
 import { toast } from "sonner";
 import api from "@/lib/api";
 import { fmtNum } from "@/lib/format";
@@ -654,6 +654,14 @@ function BotRow({ bot, onDone }) {
   const sbmBeamCount = (bot.sub_positions || []).filter((sp) => sp.state === "holding" && (sp.qty || 0) > 0).length;
   const sbmActive = hasPos && sbmBeamCount > 0;
 
+  // One Shot sirf BASE (average) calls tak allowed. SBM start hote hi (koi sub-bin bana
+  // ho, ya calls sub_position_start tak pahunch gaye) One Shot LOCK — backend guard ke
+  // bilkul same condition. (Agar bot already One Shot hai to lock nahi dikhate.)
+  const oneShotLocked =
+    mode !== "oneshot" &&
+    ((bot.sub_positions || []).length > 0 ||
+      (bot.margin_call_count || 0) >= (bot.sub_position_start || 5));
+
   // Prefetch SBM detail into cache on mount so the modal opens instantly.
   useEffect(() => {
     if (!hasPos || sbmCache[bot.symbol]) return;
@@ -768,15 +776,25 @@ function BotRow({ bot, onDone }) {
           <span className="text-[10px] font-black tracking-wide">CYCLE</span>
         </button>
         <button
-          onClick={() => mode !== "oneshot" && setModal("oneshot")}
+          onClick={() => {
+            if (oneShotLocked) {
+              toast.error("Sub-Bin Mode active hai — One Shot sirf base (average) calls tak hi kaam karta hai.");
+              return;
+            }
+            mode !== "oneshot" && setModal("oneshot");
+          }}
           className="rounded-lg py-1.5 px-1 flex items-center justify-center gap-1 select-none"
           style={mode === "oneshot"
             ? { background: GRAD, color: "#fff", touchAction: "manipulation" }
+            : oneShotLocked
+            ? { background: "var(--surface)", border: "1px solid var(--border)", color: "var(--text-mute)", opacity: 0.45, cursor: "not-allowed", touchAction: "manipulation" }
             : { background: "var(--surface)", border: "1px solid var(--border)", color: "var(--ink)", touchAction: "manipulation" }}
           data-testid={`bot-oneshot-btn-${bot.symbol}`}
         >
-          <span className="w-[13px] h-[13px] rounded-full flex items-center justify-center text-[8.5px] font-black shrink-0"
-            style={mode === "oneshot" ? { border: "1.5px solid #fff" } : { border: "1.5px solid var(--ink)" }}>1</span>
+          {oneShotLocked
+            ? <Lock size={11} className="shrink-0" />
+            : <span className="w-[13px] h-[13px] rounded-full flex items-center justify-center text-[8.5px] font-black shrink-0"
+                style={mode === "oneshot" ? { border: "1.5px solid #fff" } : { border: "1.5px solid var(--ink)" }}>1</span>}
           <span className="text-[10px] font-black tracking-wide">ONE SHOT</span>
         </button>
         <button
@@ -789,6 +807,12 @@ function BotRow({ bot, onDone }) {
           <span className="text-[10px] font-black tracking-wide">SELL NOW</span>
         </button>
       </div>
+      {oneShotLocked && (
+        <div className="flex items-center gap-1 mt-1.5 text-[10px] font-semibold" style={{ color: "var(--text-mute)" }} data-testid={`bot-oneshot-locked-note-${bot.symbol}`}>
+          <Lock size={10} className="shrink-0" />
+          <span>Sub-Bin Mode active — One Shot sirf base calls tak. Abhi locked hai.</span>
+        </div>
+      )}
 
       <div className="flex items-end justify-between mt-2.5">
         <div>
