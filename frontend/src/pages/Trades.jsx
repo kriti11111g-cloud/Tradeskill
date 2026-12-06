@@ -339,17 +339,12 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
     const accent = beam ? VIOLET : "#2563EB";
     const borderCol = lv.filled ? (beam ? "rgba(124,58,237,0.6)" : "#2563EB") : "var(--border)";
     const dot = lv.filled ? "var(--good)" : "#9CA3AF";
-    // Sub-bins: own entry (independent). Initial (averaged) calls: share of the base
-    // position at the SHARED base average, so the cards reconcile to the top total.
-    const hasPnl = beam
-      ? (lv.filled && lv.qty > 0 && lv.entry_price > 0 && curPx > 0)
-      : (lv.filled && lv.qty > 0 && baseAvg > 0 && initReconQty > 0 && curPx > 0);
-    const pnl = !hasPnl ? 0
-      : beam ? (curPx - lv.entry_price) * lv.qty
-             : basePortion * (lv.qty / initReconQty);
-    const pnlPct = !hasPnl ? 0
-      : beam ? (curPx / lv.entry_price - 1) * 100
-             : (curPx / baseAvg - 1) * 100;
+    // Each card shows its OWN real P&L against its OWN buy price — base calls were
+    // bought at DIFFERENT prices, so both the $ and the % differ per card and stay
+    // internally consistent (same sign/colour). Sub-bins already use own entry.
+    const hasPnl = lv.filled && lv.qty > 0 && lv.entry_price > 0 && curPx > 0;
+    const pnl = !hasPnl ? 0 : (curPx - lv.entry_price) * lv.qty;
+    const pnlPct = !hasPnl ? 0 : (curPx / lv.entry_price - 1) * 100;
     const up = pnl >= 0;
     return (
       <div className="rounded-xl px-3 py-2.5" style={{ ...CARD, border: `1.5px solid ${borderCol}` }} data-testid={`sbm-level-${lv.level}`}>

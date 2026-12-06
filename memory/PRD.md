@@ -506,3 +506,10 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
 - Migration sub_start_4_v1 (startup): sab bots jinke sub_position_start 5/None/missing the -> 4. Verified: 71/71 bots ab start=4, backend clean restart, /bots 200.
 - Sirf FUTURE safety-order classification affect karta hai; already-held calls jahan hain wahin rehte hain.
 - NOTE: preview only — user ko apne server par deploy karna hoga (git pull + build + restart).
+
+## 2026-12-06 (cont-24): Fix — base (initial) card P&L % was identical across cards
+- Bug (user screenshot): Entry/C1/C2/C3 cards sab same % (-8.87%) dikha rahe the jabki alag price par bought. Cause: LevelCard base (non-beam) pnlPct = (curPx/baseAvg − 1) used SHARED baseAvg for all base cards; pnl$ was proportional share.
+- Fix (Trades.jsx LevelCard ~line 342): base AUR beam dono ab OWN entry use karte hain — pnl=(curPx−entry)*qty, pnlPct=(curPx/entry−1)*100. Har card apni buy price ke hisaab se, $ aur % sign/colour consistent.
+- SBM "TOTAL P&L · ALL CALLS" engine-based hi rakha (qty*(curPx−avg)) = authoritative whole-position (exchange se match). Per-card sum isse differ kar sakta hai (recycling/engine-avg drift) — existing comment me documented.
+- Verified screenshot (ZEC running SBM modal, live $827.49): Entry($833.46) -$0.21 (-0.72%) red; C1($816.79) +$0.39 (+1.31%) green — ab alag aur consistent. Frontend clean compile.
+- NOTE: preview only — user ko server par deploy karna hoga.
