@@ -513,3 +513,10 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
 - SBM "TOTAL P&L · ALL CALLS" engine-based hi rakha (qty*(curPx−avg)) = authoritative whole-position (exchange se match). Per-card sum isse differ kar sakta hai (recycling/engine-avg drift) — existing comment me documented.
 - Verified screenshot (ZEC running SBM modal, live $827.49): Entry($833.46) -$0.21 (-0.72%) red; C1($816.79) +$0.39 (+1.31%) green — ab alag aur consistent. Frontend clean compile.
 - NOTE: preview only — user ko server par deploy karna hoga.
+
+## 2026-12-06 (cont-25): Fix — SBM "TOTAL P&L · ALL CALLS" now reconciles with cards (real fills)
+- Bug (user HYPE screenshot): top TOTAL -$0.76 (loss) but cards summed to +$0.14 (profit). Root: top used engine qty*(curPx−avg); engine avg_price ($62.21) had DRIFTED ABOVE all real buy fills (max $62.05) after recycle cycles → false extra loss. Impossible for an average to exceed max fill → proof of drift.
+- Fix (Trades.jsx SBMModal): TOTAL P&L now = SUM of per-card P&L using REAL executed fills (initFilled base + _subFilled held subs), each at its OWN buy price. allFilledPnl + allFilledCost; falls back to engine value only if no fills reconstructed. "Average (All)" display now uses real-fills initAvg (not engine baseAvg).
+- Verified (ZEC SBM, live ~$823): Average(All) $825.04 (real, was $839.50 drift); Entry -$0.36, C1 +$0.25 → TOTAL -$0.11 = exact sum of cards. Reconciles.
+- KNOWN FOLLOW-UP: main bot card "Floating P&L" (Trades.jsx line 648 `qty*live − qty*avg`) still uses engine avg (can drift) — may differ from SBM total. Not changed (avoids re-introducing the rejected "Net all" pattern); align only on user request or by fixing engine avg_price drift at source.
+- NOTE: preview only — user must deploy to his server.
