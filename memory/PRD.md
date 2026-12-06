@@ -470,3 +470,12 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
   (b) Added a prominent "TOTAL P&L · all calls" bar at the top of the SBM modal = position_qty × (live − avg_price) with %, red/green. data-testid `sbm-total-pnl`. This is the authoritative avg-cost total (replay-verified = exchange).
 - Verified screenshot: ZEC dev → header "TOTAL P&L · all calls −$0.72 (−1.59%)".
 - KNOWN INCONSISTENCY (not yet fixed): the per-card "Average (All)" and per-card P&L come from RECONSTRUCTED initial fills, whose avg (~810.82) ≠ engine true avg_price (~828.98). So summing the cards ≠ the top total. Top total is correct; cards are for reference. NEXT: align initial-card basis to engine avg_price so cards reconcile exactly with the top total.
+
+## 2026-12-06 (cont-19): SBM cards now RECONCILE with the top "Total P&L" (frontend)
+- Problem (user video): top "Total P&L · all calls" (−$2.37, correct avg-cost) did NOT equal the sum of the per-call cards (−$7.37). Cards used each call's OWN entry → overstated (double-counts coins already scalped).
+- Fix (frontend Trades.jsx, SBM modal — no backend change, uses live ticker so it matches exactly):
+  - Derived the true averaged base from engine truth: subQty/subCost from holding sub-bins; baseQty = position_qty − subQty; baseCost = position_qty×avg_price − subCost; baseAvg = baseCost/baseQty; basePortion = baseQty×(live − baseAvg).
+  - LevelCard P&L: SUB-BINS use own entry (independent); INITIAL (averaged) calls show their share of basePortion at the shared baseAvg (pnl = basePortion × qty/initReconQty; pct vs baseAvg).
+  - "Average (All)" now shows baseAvg (engine-true) instead of the reconstructed initAvg.
+  - Result: Σ(all card P&L) = basePortion + Σ(sub P&L) = position_qty×(live−avg_price) = the top "Total P&L" header = exchange. Math proven + screenshot verified (ZEC base-only: Entry −$0.15 == top −$0.15; Average(All) $856.13 = engine avg).
+- Top "Total P&L · all calls" header unchanged (authoritative). Company 25% fee logic untouched.

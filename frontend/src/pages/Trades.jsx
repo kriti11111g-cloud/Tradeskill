@@ -285,6 +285,19 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
   const initFilled = initialLevels.filter((l) => l.filled && l.qty > 0 && l.entry_price > 0);
   const initQty = initFilled.reduce((s, l) => s + l.qty, 0);
   const initAvg = initQty > 0 ? initFilled.reduce((s, l) => s + l.entry_price * l.qty, 0) / initQty : 0;
+  // --- Reconcile each card's live P&L so the cards SUM to the true Total P&L
+  //     (position_qty × (live − avg cost) = the top header). Initial Safety Orders
+  //     are AVERAGED: they share ONE real cost basis, so each shows its share at that
+  //     shared base average (adding each call's own-entry loss would double-count
+  //     coins already scalped). Sub-bins are independent → own entry.
+  const _subFilled = beamLevels.filter((l) => l.filled && l.qty > 0 && l.entry_price > 0);
+  const _subQty = _subFilled.reduce((s, l) => s + l.qty, 0);
+  const _subCost = _subFilled.reduce((s, l) => s + l.qty * l.entry_price, 0);
+  const baseQty = Math.max(0, qty - _subQty);
+  const baseCost = qty * avg - _subCost;
+  const baseAvg = baseQty > 1e-9 ? baseCost / baseQty : 0;
+  const initReconQty = initialLevels.filter((l) => l.filled && l.qty > 0 && l.entry_price > 0).reduce((s, l) => s + l.qty, 0);
+  const basePortion = hasPos ? baseQty * curPx - baseCost : 0;
   const wtp = data?.whole_take_profit_ratio || 0;
   const initSell = initAvg > 0 ? initAvg * (1 + wtp / 100) : 0;
   // Sub-Beam positions only start from `subStart` (5th order). Calls 1..4 only average.
@@ -326,9 +339,17 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
     const accent = beam ? VIOLET : "#2563EB";
     const borderCol = lv.filled ? (beam ? "rgba(124,58,237,0.6)" : "#2563EB") : "var(--border)";
     const dot = lv.filled ? "var(--good)" : "#9CA3AF";
-    const hasPnl = lv.filled && lv.qty > 0 && lv.entry_price > 0 && curPx > 0;
-    const pnl = hasPnl ? (curPx - lv.entry_price) * lv.qty : 0;
-    const pnlPct = hasPnl ? (curPx / lv.entry_price - 1) * 100 : 0;
+    // Sub-bins: own entry (independent). Initial (averaged) calls: share of the base
+    // position at the SHARED base average, so the cards reconcile to the top total.
+    const hasPnl = beam
+      ? (lv.filled && lv.qty > 0 && lv.entry_price > 0 && curPx > 0)
+      : (lv.filled && lv.qty > 0 && baseAvg > 0 && initReconQty > 0 && curPx > 0);
+    const pnl = !hasPnl ? 0
+      : beam ? (curPx - lv.entry_price) * lv.qty
+             : basePortion * (lv.qty / initReconQty);
+    const pnlPct = !hasPnl ? 0
+      : beam ? (curPx / lv.entry_price - 1) * 100
+             : (curPx / baseAvg - 1) * 100;
     const up = pnl >= 0;
     return (
       <div className="rounded-xl px-3 py-2.5" style={{ ...CARD, border: `1.5px solid ${borderCol}` }} data-testid={`sbm-level-${lv.level}`}>
@@ -445,7 +466,7 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
               <div className="text-center">
                 <div className="text-[10px] font-semibold" style={{ color: "var(--text-mute)" }}>Average (All)</div>
                 <div className="text-[15px] font-black tabular-nums leading-tight" style={{ color: "var(--ink)" }} data-testid={`sbm-initavg-${lv.level}`}>
-                  {initAvg > 0 ? fmtPrice(initAvg) : "—"}
+                  {(baseAvg > 0 ? baseAvg : initAvg) > 0 ? fmtPrice(baseAvg > 0 ? baseAvg : initAvg) : "—"}
                 </div>
                 <div className="text-[9px] font-semibold tabular-nums" style={{ color: "var(--text-mute)" }}>{initFilled.length} orders</div>
               </div>
