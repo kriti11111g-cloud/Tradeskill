@@ -2872,10 +2872,12 @@ async def get_user_lbank(user_id: str):
     return LBankClient(api_key, api_secret), mode
 
 
-def _parse_fill(order: dict, base_asset: str = "") -> tuple[float, float, float]:
+def _parse_fill(order: dict, base_asset: str = "", quote_asset: str = "") -> tuple[float, float, float]:
 
-    """Return (net_filled_qty, quote_spent, avg_price). Base-asset commission (Binance
-    0.1% fee jo bought coin me katati hai) NET ki jati hai — warna sell fail hota hai."""
+    """Return (net_filled_qty, quote_spent, avg_price).
+    - Base-asset commission (Binance 0.1% fee jo BOUGHT coin me katati hai) qty se NET ki jati hai.
+    - Quote-asset commission (SELL par USDT me katati hai) `quote` (proceeds) se NET ki jati hai,
+      taaki recorded profit = NET USDT jo actually Binance wallet me aaya (overstated profit fix)."""
     fills = order.get("fills") or []
     if fills:
         qty = sum(float(f["qty"]) for f in fills)
@@ -2885,6 +2887,10 @@ def _parse_fill(order: dict, base_asset: str = "") -> tuple[float, float, float]
             base_comm = sum(float(f.get("commission", 0)) for f in fills
                             if f.get("commissionAsset") == base_asset)
             qty = max(0.0, qty - base_comm)
+        if quote_asset:
+            quote_comm = sum(float(f.get("commission", 0)) for f in fills
+                             if f.get("commissionAsset") == quote_asset)
+            quote = max(0.0, quote - quote_comm)   # NET USDT received after Binance fee
         return qty, quote, avg
     # Fallback to top-level fields
     exec_qty = float(order.get("executedQty", 0) or 0)
@@ -3549,7 +3555,9 @@ async def _execute_trade(*, user_id, symbol, side, usdt_amount=None, quantity=No
         except Exception as e:
             raise _TradeError(400, f"Order failed: {e}")
 
-        filled_qty, quote_spent, avg_price = _parse_fill(order, base_asset if side == "BUY" else "")
+        _quote_asset = symbol[len(base_asset):] if (base_asset and symbol.startswith(base_asset)) else "USDT"
+        filled_qty, quote_spent, avg_price = _parse_fill(
+            order, base_asset if side == "BUY" else "", _quote_asset if side == "SELL" else "")
         if side == "BUY":
             new_qty = bot.get("position_qty", 0.0) + filled_qty
             new_amt = bot.get("position_amount", 0.0) + quote_spent
