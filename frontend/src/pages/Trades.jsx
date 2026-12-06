@@ -412,6 +412,12 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
             <div className="text-[9px] font-semibold tabular-nums" style={{ color: "var(--text-mute)" }} data-testid={`sbm-size-${lv.level}`}>
               {lv.qty > 0 ? `${fmtNum(lv.qty, lv.qty >= 1 ? 3 : 6)} ${sym}` : "—"} · ${fmtNum(lv.amount_usdt, 2)}
             </div>
+            {!beam && hasPnl && (
+              <div className="text-[11px] font-black tabular-nums mt-1 flex items-center gap-1" style={{ color: up ? "var(--good)" : "var(--bad)" }} data-testid={`sbm-init-pnl-${lv.level}`}>
+                <span className="text-[8px] font-bold uppercase tracking-wide" style={{ color: "var(--text-mute)" }}>P&amp;L</span>
+                {up ? "+" : "-"}${fmtNum(Math.abs(pnl), 2)} ({up ? "+" : ""}{fmtNum(pnlPct, 2)}%)
+              </div>
+            )}
           </div>
           {beam ? (
             <>
