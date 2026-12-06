@@ -600,8 +600,17 @@ function BotRow({ bot, onDone }) {
   const qty = bot.position_qty || 0;
   const avg = bot.avg_price || 0;
   const hasPos = qty > 0 && avg > 0;
-  const floating = hasPos ? qty * live - qty * avg : 0;
-  const floatPct = hasPos && avg > 0 ? ((live - avg) / avg) * 100 : 0;
+  // True floating P&L = ALL held lots (Entry + C1.. + every held sub-bin). The
+  // backend sends held_qty/held_cost so the main card equals the SBM detail sum
+  // exactly, instead of the recycled avg_price which under-reported the loss.
+  const haveHeld = (bot.held_qty || 0) > 0 && (bot.held_cost || 0) > 0;
+  const floating = hasPos
+    ? (haveHeld ? (bot.held_qty * live - bot.held_cost) : (qty * live - qty * avg))
+    : 0;
+  const floatPct = hasPos
+    ? (haveHeld ? ((bot.held_qty * live - bot.held_cost) / bot.held_cost) * 100
+                : ((live - avg) / avg) * 100)
+    : 0;
   const negative = floating < 0;
   const round = bot.cycles_completed || 0; // eslint-disable-line no-unused-vars
   const mode = bot.trade_mode || "cycle";

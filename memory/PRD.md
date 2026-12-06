@@ -437,3 +437,12 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
 - Earlier accounting fix (prior cont): `_parse_fill` now nets SELL quote (USDT) commission from proceeds so recorded profit matches Binance net. Company 25% fee logic (line 3628-30, on gross profitable scalp) intentionally UNCHANGED to protect revenue.
 - SHIPPED (frontend Trades.jsx LevelCard): Initial Safety Orders (Entry/C1/C2…) now show each filled call's OWN live P&L `+/-$X (±Y%)` under Order Entry (data-testid `sbm-init-pnl-{level}`). Uses already-computed curPx/pnl/pnlPct. Pending (unbought) cards show no P&L. Verified via screenshot: ZEC Entry −$0.18(−0.61%) red, C1 +$0.42(+1.42%) green, C2/C3 pending blank. Beam cards already had Live P&L.
 - PENDING (user to decide via ask_human): whether to add a combined "Net P&L" (realized + floating + fees) headline that matches Binance, and where (user vs admin). Fee calc stays on gross regardless.
+
+## 2026-12-06 (cont-16): Main card Floating P&L now = sum of ALL held lots (matches SBM detail)
+- Bug (user video, ZEC): main bot card showed Floating P&L −$5.85 but SBM detail cards (Entry+C1+C2+C3 + C4+C5+C6) summed to −$10.07. Main card under-reported the loss.
+- Root cause: main card used `position_qty × (live − avg_price)`, but `avg_price` is a RECYCLED basis (reduced by realized scalp profits), so it hid part of the floating loss. SBM detail sums each lot's own true entry.
+- Fix (server.py): new helpers `_reconstruct_initial_fills(user_id, symbol, sbm_start)` (extracted from detail endpoint) + `_held_floating(cards, live_px)` (sums every FILLED card's (live−entry)×qty). (a) list_bots: for each bot with position_qty>0, fetch cached price + reconstruct fills + `_sub_position_breakdown` → set `held_qty`, `held_cost`, `floating_pnl`, `held_price`. (b) get_bot detail: same, exposes `floating_pnl`/`held_qty`/`held_cost`.
+- Fix (Trades.jsx BotRow): main card floating now uses `held_qty*live − held_cost` when backend sends them (falls back to qty*avg otherwise). floatPct = floating/held_cost.
+- Verified: ARBUSDT list `floating_pnl` −64.05 == detail sum of filled cards −64.05; ZEC render +$0.33 (+0.55%) = 0.074×815.32−60. Screenshot: main card renders clean.
+- Note: for heavily-recycled bots the breakdown may enumerate <100% of position_qty; main now matches whatever the SBM detail shows (the reported bug). Deeper lot-enumeration completeness is a separate future item.
+- Deploy: Save-to-Github + git pull + yarn build + restart tradeskill-backend.

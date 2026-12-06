@@ -1798,6 +1798,47 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
     return out
 
 
+async def _reconstruct_initial_fills(user_id: str, symbol: str, sbm_start: int) -> list:
+    """Real executed BUY fills of the CURRENT cycle (Entry + C1..C(sbm_start-1)),
+    sorted DESC by price so Entry is the highest. Used for truthful initial cards
+    AND for the true held-cost floating P&L."""
+    fills: list = []
+    try:
+        ev = await db.bot_events.find_one(
+            {"user_id": user_id, "symbol": symbol.upper(), "kind": "first_buy"},
+            sort=[("created_at", -1)])
+        if ev and ev.get("created_at"):
+            buys = await db.transactions.find(
+                {"user_id": user_id, "symbol": symbol.upper(), "side": "BUY",
+                 "created_at": {"$gte": ev["created_at"]}},
+                {"_id": 0, "price": 1, "amount": 1, "quantity": 1, "created_at": 1}).sort("created_at", 1).to_list(sbm_start)
+            fills = sorted(
+                [{"price": float(b.get("price", 0) or 0),
+                  "amount": float(b.get("amount", 0) or 0),
+                  "qty": float(b.get("quantity", 0) or 0)}
+                 for b in buys if float(b.get("price", 0) or 0) > 0],
+                key=lambda x: x["price"], reverse=True)
+    except Exception:
+        fills = []
+    return fills
+
+
+def _held_floating(cards: list, live_px: float):
+    """Sum every FILLED card's live mark-to-market = the true floating P&L of ALL
+    currently-held lots (Entry + C1.. + every held sub-bin). Guarantees the main
+    card equals the sum of the SBM detail cards (never under-reports the loss)."""
+    hq = 0.0
+    hc = 0.0
+    for c in cards:
+        if c.get("filled") and float(c.get("qty", 0) or 0) > 0 and float(c.get("entry_price", 0) or 0) > 0:
+            q = float(c["qty"])
+            e = float(c["entry_price"])
+            hq += q
+            hc += q * e
+    floating = (hq * float(live_px or 0) - hc) if (hq > 0 and live_px) else 0.0
+    return round(hq, 6), round(hc, 2), round(floating, 2)
+
+
 @api.get("/bots")
 async def list_bots(user: dict = Depends(get_current_user)):
     rows = await db.bots.find({"user_id": user["id"]}, {"_id": 0}).to_list(200)
@@ -1882,6 +1923,28 @@ async def list_bots(user: dict = Depends(get_current_user)):
         rng = range_by_sym.get(r["symbol"], {})
         r["first_trade_at"] = rng.get("first_at")
         r["last_trade_at"] = rng.get("last_at")
+        # True floating P&L for the MAIN card = sum of every held lot (Entry + C1.. +
+        # each held sub-bin), identical to the SBM detail — so the card never shows a
+        # smaller loss than the breakdown. avg_price is a recycled (profit-reduced)
+        # basis, so we recompute from the real held lots instead.
+        if float(r.get("position_qty", 0) or 0) > 0:
+            try:
+                _px = float(await fetch_price_cached(r["symbol"].upper()))
+            except Exception:
+                _px = 0.0
+            if _px > 0:
+                try:
+                    _ss = int(r.get("sub_position_start") or SUB_POSITION_START)
+                    _fills = await _reconstruct_initial_fills(user["id"], r["symbol"], _ss)
+                    _cards = _sub_position_breakdown({**DEFAULT_BOT_CFG, **r}, current_price=_px, initial_fills=_fills)
+                    _hq, _hc, _fl = _held_floating(_cards, _px)
+                    if _hq > 0:
+                        r["held_qty"] = _hq
+                        r["held_cost"] = _hc
+                        r["floating_pnl"] = _fl
+                        r["held_price"] = round(_px, 6)
+                except Exception:
+                    pass
     return rows
 
 
@@ -1976,33 +2039,13 @@ async def get_bot(symbol: str, user: dict = Depends(get_current_user)):
     # Real executed buy prices of the CURRENT cycle → truthful Entry / initial cards.
     # The latest "first_buy" event marks the cycle start; the first `sbm_start` BUY
     # fills after it are Entry + C1..C(sbm_start-1) in order (sub-bins start later).
-    initial_fills: list = []
-    try:
-        _sbm_start = int(merged.get("sub_position_start") or SUB_POSITION_START)
-        _entry_ev = await db.bot_events.find_one(
-            {"user_id": user["id"], "symbol": symbol.upper(), "kind": "first_buy"},
-            sort=[("created_at", -1)])
-        if _entry_ev and _entry_ev.get("created_at"):
-            _buys = await db.transactions.find(
-                {"user_id": user["id"], "symbol": symbol.upper(), "side": "BUY",
-                 "created_at": {"$gte": _entry_ev["created_at"]}},
-                {"_id": 0, "price": 1, "amount": 1, "quantity": 1, "created_at": 1}).sort("created_at", 1).to_list(_sbm_start)
-            # A DCA ladder only averages DOWN, so the Entry card is the HIGHEST-price
-            # real fill and C1, C2 … descend from it. Sort fills descending so the
-            # cards are always a clean ladder (Entry >= C1 >= C2 …) even if the real
-            # buys arrived slightly out of order (test trades / quick bounces).
-            # Keep each fill's REAL $ amount + qty so already-executed orders keep the
-            # amount they actually bought with (editing first-buy/margin $ later must
-            # NOT rewrite filled orders — only pending levels use the new config).
-            initial_fills = sorted(
-                [{"price": float(b.get("price", 0) or 0),
-                  "amount": float(b.get("amount", 0) or 0),
-                  "qty": float(b.get("quantity", 0) or 0)}
-                 for b in _buys if float(b.get("price", 0) or 0) > 0],
-                key=lambda x: x["price"], reverse=True)
-    except Exception:
-        initial_fills = []
+    initial_fills = await _reconstruct_initial_fills(user["id"], symbol, int(merged.get("sub_position_start") or SUB_POSITION_START))
     merged["sub_positions_detail"] = _sub_position_breakdown(merged, current_price=live_px, initial_fills=initial_fills)
+    # True floating = sum of every held lot's live P&L (identical to the main card).
+    _hq, _hc, _fl = _held_floating(merged["sub_positions_detail"], live_px)
+    merged["held_qty"] = _hq
+    merged["held_cost"] = _hc
+    merged["floating_pnl"] = _fl
     # RE-ARMED sub-bins: sub-positions that booked profit and are now FLAT, waiting
     # to re-buy on the next dip + green-bounce. Expose each with its OWN real re-buy
     # price so the ladder shows exactly where that specific call (C5, C6 …) will buy
