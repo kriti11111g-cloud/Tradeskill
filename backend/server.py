@@ -1798,6 +1798,19 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
     return out
 
 
+def _held_from_detail(detail: list) -> tuple:
+    """Real held qty & cost summed across all FILLED cards (base fills + holding subs)."""
+    hq = 0.0
+    hc = 0.0
+    for l in (detail or []):
+        if l.get("filled") and float(l.get("qty", 0) or 0) > 0 and float(l.get("entry_price", 0) or 0) > 0:
+            q = float(l["qty"])
+            hq += q
+            hc += q * float(l["entry_price"])
+    return round(hq, 8), round(hc, 6)
+
+
+
 async def _reconstruct_initial_fills(user_id: str, symbol: str, sbm_start: int) -> list:
     """Real executed BUY fills of the CURRENT cycle (Entry + C1..C(sbm_start-1)),
     sorted DESC by price so Entry is the highest. Used for truthful initial cards

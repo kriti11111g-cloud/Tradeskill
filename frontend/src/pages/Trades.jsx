@@ -298,20 +298,6 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
   const baseAvg = baseQty > 1e-9 ? baseCost / baseQty : 0;
   const initReconQty = initialLevels.filter((l) => l.filled && l.qty > 0 && l.entry_price > 0).reduce((s, l) => s + l.qty, 0);
   const basePortion = hasPos ? baseQty * curPx - baseCost : 0;
-  // Whole-position live P&L from the REAL executed fills (base + held subs). This equals
-  // the SUM of the cards below (each uses its own buy price). Preferred over engine
-  // avg_price, which can drift ABOVE the real fills after many recycle cycles and then
-  // shows a false loss. Falls back to engine value only if no fills are reconstructed.
-  const allFilledPnl = (hasPos && curPx > 0)
-    ? initFilled.reduce((s, l) => s + (curPx - l.entry_price) * l.qty, 0)
-      + _subFilled.reduce((s, l) => s + (curPx - l.entry_price) * l.qty, 0)
-    : 0;
-  const allFilledCost = initAvg * initQty + _subCost;
-  const hasFills = initFilled.length > 0 || _subFilled.length > 0;
-  const totalPnlReal = hasFills ? allFilledPnl : (hasPos ? qty * curPx - qty * avg : 0);
-  const totalPctReal = hasFills
-    ? (allFilledCost > 0 ? (allFilledPnl / allFilledCost) * 100 : 0)
-    : (avg > 0 ? ((curPx - avg) / avg) * 100 : 0);
   const wtp = data?.whole_take_profit_ratio || 0;
   const initSell = initAvg > 0 ? initAvg * (1 + wtp / 100) : 0;
   // Sub-Beam positions only start from `subStart` (5th order). Calls 1..4 only average.
@@ -475,7 +461,7 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
               <div className="text-center">
                 <div className="text-[10px] font-semibold" style={{ color: "var(--text-mute)" }}>Average (All)</div>
                 <div className="text-[15px] font-black tabular-nums leading-tight" style={{ color: "var(--ink)" }} data-testid={`sbm-initavg-${lv.level}`}>
-                  {initAvg > 0 ? fmtPrice(initAvg) : "—"}
+                  {(baseAvg > 0 ? baseAvg : initAvg) > 0 ? fmtPrice(baseAvg > 0 ? baseAvg : initAvg) : "—"}
                 </div>
                 <div className="text-[9px] font-semibold tabular-nums" style={{ color: "var(--text-mute)" }}>{initFilled.length} orders</div>
               </div>
@@ -577,17 +563,18 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
               </div>
             </div>
 
-            {/* Total P&L across ALL held calls = SUM of every card below, each priced
-                at its OWN real buy fill. This reconciles exactly with the cards and
-                reflects true transaction cost (not the engine avg, which can drift). */}
+            {/* Total P&L across ALL held calls = position_qty × (live − avg cost) — the
+                SAME basis as the main card's Floating P&L, so the two screens always
+                agree. Uses the engine's actual held quantity (matches the exchange).
+                Per-call cards below are indicative of each buy price. */}
             {hasPos && (
               <div className="mt-3 rounded-xl px-3.5 py-2.5 flex items-center justify-between"
-                style={{ background: totalPnlReal < 0 ? "rgba(239,68,68,0.08)" : "rgba(16,185,129,0.08)",
-                         border: `1px solid ${totalPnlReal < 0 ? "rgba(239,68,68,0.35)" : "rgba(16,185,129,0.35)"}` }}>
+                style={{ background: (qty * curPx - qty * avg) < 0 ? "rgba(239,68,68,0.08)" : "rgba(16,185,129,0.08)",
+                         border: `1px solid ${(qty * curPx - qty * avg) < 0 ? "rgba(239,68,68,0.35)" : "rgba(16,185,129,0.35)"}` }}>
                 <div className="text-[11px] font-black uppercase tracking-wide" style={{ color: "var(--text-mute)" }}>Total P&amp;L · all calls</div>
-                <div className="text-[18px] font-black tabular-nums" style={{ color: totalPnlReal < 0 ? "var(--bad)" : "var(--good)" }} data-testid="sbm-total-pnl">
-                  {totalPnlReal < 0 ? "-" : "+"}${fmtNum(Math.abs(totalPnlReal), 2)}
-                  <span className="text-[11px] font-bold"> ({totalPctReal >= 0 ? "+" : ""}{fmtNum(totalPctReal, 2)}%)</span>
+                <div className="text-[18px] font-black tabular-nums" style={{ color: (qty * curPx - qty * avg) < 0 ? "var(--bad)" : "var(--good)" }} data-testid="sbm-total-pnl">
+                  {(qty * curPx - qty * avg) < 0 ? "-" : "+"}${fmtNum(Math.abs(qty * curPx - qty * avg), 2)}
+                  {avg > 0 && <span className="text-[11px] font-bold"> ({((curPx - avg) / avg) * 100 >= 0 ? "+" : ""}{fmtNum(((curPx - avg) / avg) * 100, 2)}%)</span>}
                 </div>
               </div>
             )}

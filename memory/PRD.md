@@ -527,3 +527,11 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
   - Trades.jsx toast: "Sub-Bin Mode is active — One Shot works on base (average) calls only."
   - server.py set_bot_mode 409: "One Shot isn't available right now — this bot's Sub-Bin Mode is active. One Shot works on base (average) calls only."
 - Backend syntax OK, frontend clean compile. Preview only — needs deploy.
+
+## 2026-12-07 (cont-27): Main card ↔ SBM total now ALWAYS match (both engine-based)
+- User: main card P&L (minus) ≠ SBM "TOTAL P&L ALL CALLS". Root: cont-25 made SBM total use reconstructed fills while main card used engine qty*(live-avg) → mismatch.
+- Investigated: reconstruction OVERCOUNTS held qty for recycled bots (ZEC reconstructed 0.1506 vs engine position_qty 0.1288) → reconstruction-based total unreliable. Engine position_qty matches the exchange.
+- Decision: BOTH main card AND SBM header use engine-based floating = position_qty*(live-avg). Reverted cont-25 (SBM total back to engine; "Average (All)" back to baseAvg; removed allFilled computation). Reverted this-turn's held_qty/held_cost backend+frontend additions.
+- Per-card cards KEEP own-entry P&L (cont-24) as indicative-per-buy; their sum can differ from the total due to recycling (documented in code comment).
+- Verified (ZEC SBM): TOTAL -$0.37 engine-based; main card uses identical formula+inputs → matches. Backend syntax OK.
+- KNOWN DEEPER ISSUE (unchanged): engine avg_price can drift in some bots (e.g. HYPE avg > max fill) — needs real production-data lot-level debugging to fix at source. Not resolvable in preview.
