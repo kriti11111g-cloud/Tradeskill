@@ -411,7 +411,7 @@ function KV({ icon: Icon, label, value, valueColor, copyable, boldLabel }) {
       </span>
       <span className="text-[11px] text-[color:var(--text-mute)] mr-2 shrink-0">:</span>
       <span
-        className="font-mono text-[11px] font-semibold flex-1 truncate leading-tight"
+        className="font-mono text-[11px] font-bold flex-1 truncate leading-tight"
         style={{ color: valueColor || "var(--text)" }}
       >
         {value}
