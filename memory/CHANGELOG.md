@@ -1,4 +1,9 @@
-## 2026-12-07 — Trade History cards: colored border (BUY green / SELL red)
+## 2026-12-07 — Trade History expanded card: line-by-line detail rows with dividers
+- Request (mockup): expanded tx details — har detail apni line par icon + label (left) : value, neeche 1px #E5E7EB divider, equal spacing, Profit green, white bg + blue theme. Collapsed card & logic unchanged.
+- FIX (Transactions.jsx): KV component redesigned — accepts icon (lucide) + boldLabel; row = icon(primary/blue) + label(44% w) + ":" + value(flex-1, mono semibold), py-2.5, border-b #E5E7EB with last:border-b-0. Detail container bg → white. Icons: Date=CalendarDays, Order=FileText(+Copy/Check), Filled=Coins, Deal=Layers, AvgBuy=BarChart3(green), Profit=TrendingUp(green/red), Mode=Settings(bold label), Source=Bot(bold label).
+- VERIFIED (preview screenshot, SELL expanded): all 8 rows line-by-line with icons + grey dividers, green Avg Buy & Profit, bold Mode/Source, copy on Order Number. Compiled clean. Collapsed card/border/logic untouched.
+
+
 - Request (screenshot, live): history cards par border lagao.
 - FIX (Transactions.jsx): each tx card inline style — 1.5px faint full border + 4px solid left-accent, colored by side (BUY #10B981 green, SELL #F87171 red). Buy/sell instantly distinguishable. Open-state primary highlight preserved.
 - VERIFIED (preview screenshot): green borders on BUY, red on SELL. Compiled clean.

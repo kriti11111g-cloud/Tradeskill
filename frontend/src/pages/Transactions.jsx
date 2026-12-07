@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { useSearchParams, useNavigate } from "react-router-dom";
-import { X, Calendar, ChevronDown, Wallet } from "lucide-react";
+import { X, Calendar, ChevronDown, Wallet, CalendarDays, FileText, Coins, Layers, BarChart3, TrendingUp, Settings, Bot, Copy, Check } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import api from "@/lib/api";
 import { fmtUSD, fmtNum, shortSymbol } from "@/lib/format";
@@ -345,20 +345,22 @@ export default function Transactions() {
 
               {isOpen && (
                 <div
-                  className="px-3 pb-2.5 pt-1 border-t border-[color:var(--border-soft)] bg-[color:var(--bg-base)]/40 space-y-1"
+                  className="px-3.5 pb-1 pt-0.5 border-t border-[color:var(--border-soft)] bg-white"
                   data-testid={`tx-detail-${t.id}`}
                   style={monoNum}
                 >
-                  <KV label="Date" value={fmtFullIST(t.created_at)} />
+                  <KV icon={CalendarDays} label="Date" value={fmtFullIST(t.created_at)} />
                   <KV
+                    icon={FileText}
                     label="Order Number"
                     value={t.binance_order_id ? String(t.binance_order_id) : t.id.slice(0, 8) + "…" + t.id.slice(-4)}
                     copyable
                   />
-                  <KV label={`Filled Quantity (${shortSymbol(t.symbol)})`} value={fmtNum(t.quantity, 8)} />
-                  <KV label="Deal Amount (USDT)" value={fmtUSD(t.amount)} />
+                  <KV icon={Coins} label={`Filled Quantity (${shortSymbol(t.symbol)})`} value={fmtNum(t.quantity, 8)} />
+                  <KV icon={Layers} label="Deal Amount (USDT)" value={fmtUSD(t.amount)} />
                   {isSell && t.quantity > 0 && (
                     <KV
+                      icon={BarChart3}
                       label="Avg Buy Price (USDT)"
                       value={`$${fmtNum((t.amount - (t.profit || 0)) / t.quantity, 6)}`}
                       valueColor="var(--good)"
@@ -366,13 +368,14 @@ export default function Transactions() {
                   )}
                   {isSell && (
                     <KV
+                      icon={TrendingUp}
                       label="Profit (USDT)"
                       value={`${profitPositive ? "+" : ""}${fmtUSD(t.profit || 0)}`}
                       valueColor={profitPositive ? "var(--good)" : "#F87171"}
                     />
                   )}
-                  <KV label="Mode" value={(t.mode || "demo").toUpperCase()} />
-                  <KV label="Source" value={(t.source || "manual").toUpperCase()} />
+                  <KV icon={Settings} label="Mode" value={(t.mode || "demo").toUpperCase()} boldLabel />
+                  <KV icon={Bot} label="Source" value={(t.source || "manual").toUpperCase()} boldLabel />
                 </div>
               )}
             </div>
@@ -383,7 +386,7 @@ export default function Transactions() {
   );
 }
 
-function KV({ label, value, valueColor, copyable }) {
+function KV({ icon: Icon, label, value, valueColor, copyable, boldLabel }) {
   const [copied, setCopied] = useState(false);
   const onCopy = async (e) => {
     e.stopPropagation();
@@ -396,22 +399,34 @@ function KV({ label, value, valueColor, copyable }) {
     }
   };
   return (
-    <div className="flex items-center gap-2 text-[10px]">
-      <span className="text-[color:var(--text-mute)]">{label} :</span>
-      <span className="font-mono text-[color:var(--text)] flex-1 truncate" style={{ color: valueColor || "var(--text)" }}>
+    <div
+      className="flex items-center py-2.5 border-b last:border-b-0"
+      style={{ borderColor: "#E5E7EB" }}
+    >
+      {Icon && <Icon size={15} className="text-[color:var(--primary)] shrink-0 mr-2.5" strokeWidth={2} />}
+      <span
+        className={`text-[12px] w-[44%] shrink-0 text-[color:var(--text)] ${boldLabel ? "font-bold" : "font-medium"}`}
+      >
+        {label}
+      </span>
+      <span className="text-[12px] text-[color:var(--text-mute)] mr-2 shrink-0">:</span>
+      <span
+        className="font-mono text-[12px] font-semibold flex-1 truncate"
+        style={{ color: valueColor || "var(--text)" }}
+      >
         {value}
       </span>
       {copyable && (
         <button
           onClick={onCopy}
           data-testid="copy-order-id"
-          className="w-4 h-4 rounded bg-[color:var(--text)]/10 hover:bg-[color:var(--text)]/15 flex items-center justify-center shrink-0"
+          className="w-6 h-6 rounded-md hover:bg-[color:var(--text)]/10 flex items-center justify-center shrink-0 ml-1"
           aria-label="Copy"
         >
           {copied ? (
-            <span className="text-[7px] font-black text-[color:var(--good)]">✓</span>
+            <Check size={14} className="text-[color:var(--good)]" />
           ) : (
-            <span className="text-[8px] text-[color:var(--text-mute)]">⧉</span>
+            <Copy size={14} className="text-[color:var(--primary)]" />
           )}
         </button>
       )}
