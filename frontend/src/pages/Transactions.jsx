@@ -400,18 +400,18 @@ function KV({ icon: Icon, label, value, valueColor, copyable, boldLabel }) {
   };
   return (
     <div
-      className="flex items-center py-2.5 border-b last:border-b-0"
+      className="flex items-center py-1.5 border-b last:border-b-0"
       style={{ borderColor: "#E5E7EB" }}
     >
-      {Icon && <Icon size={15} className="text-[color:var(--primary)] shrink-0 mr-2.5" strokeWidth={2} />}
+      {Icon && <Icon size={13} className="text-[color:var(--primary)] shrink-0 mr-2" strokeWidth={2} />}
       <span
-        className={`text-[12px] w-[44%] shrink-0 text-[color:var(--text)] ${boldLabel ? "font-bold" : "font-medium"}`}
+        className={`text-[11px] w-[44%] shrink-0 text-[color:var(--text)] leading-tight ${boldLabel ? "font-bold" : "font-medium"}`}
       >
         {label}
       </span>
-      <span className="text-[12px] text-[color:var(--text-mute)] mr-2 shrink-0">:</span>
+      <span className="text-[11px] text-[color:var(--text-mute)] mr-2 shrink-0">:</span>
       <span
-        className="font-mono text-[12px] font-semibold flex-1 truncate"
+        className="font-mono text-[11px] font-semibold flex-1 truncate leading-tight"
         style={{ color: valueColor || "var(--text)" }}
       >
         {value}
@@ -420,13 +420,13 @@ function KV({ icon: Icon, label, value, valueColor, copyable, boldLabel }) {
         <button
           onClick={onCopy}
           data-testid="copy-order-id"
-          className="w-6 h-6 rounded-md hover:bg-[color:var(--text)]/10 flex items-center justify-center shrink-0 ml-1"
+          className="w-5 h-5 rounded-md hover:bg-[color:var(--text)]/10 flex items-center justify-center shrink-0 ml-1"
           aria-label="Copy"
         >
           {copied ? (
-            <Check size={14} className="text-[color:var(--good)]" />
+            <Check size={12} className="text-[color:var(--good)]" />
           ) : (
-            <Copy size={14} className="text-[color:var(--primary)]" />
+            <Copy size={12} className="text-[color:var(--primary)]" />
           )}
         </button>
       )}
