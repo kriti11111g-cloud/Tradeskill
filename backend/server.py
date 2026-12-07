@@ -2257,7 +2257,7 @@ async def set_bot_mode(symbol: str, body: dict, user: dict = Depends(get_current
         _mc = int(bot.get("margin_call_count", 0) or 0)
         _sbm_start = int(bot.get("sub_position_start") or SUB_POSITION_START)
         if len(_subs) > 0 or _mc >= _sbm_start:
-            raise HTTPException(409, "Aap abhi One Shot nahi kar sakte — is bot ka Sub-Bin Mode start ho chuka hai. One Shot sirf base (average) calls tak hi kaam karta hai.")
+            raise HTTPException(409, "One Shot isn't available right now — this bot's Sub-Bin Mode is active. One Shot works on base (average) calls only.")
     r = await db.bots.update_one(
         {"user_id": user["id"], "symbol": symbol},
         {"$set": {"trade_mode": tmode,

@@ -520,3 +520,10 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
 - Verified (ZEC SBM, live ~$823): Average(All) $825.04 (real, was $839.50 drift); Entry -$0.36, C1 +$0.25 → TOTAL -$0.11 = exact sum of cards. Reconciles.
 - KNOWN FOLLOW-UP: main bot card "Floating P&L" (Trades.jsx line 648 `qty*live − qty*avg`) still uses engine avg (can drift) — may differ from SBM total. Not changed (avoids re-introducing the rejected "Net all" pattern); align only on user request or by fixing engine avg_price drift at source.
 - NOTE: preview only — user must deploy to his server.
+
+## 2026-12-07 (cont-26): One Shot locked note Hindi -> English
+- User wanted the Sub-Bin Mode locked note in English. Changed 3 strings:
+  - Trades.jsx card note: "Sub-Bin Mode active — One Shot works on base calls only. Locked for now."
+  - Trades.jsx toast: "Sub-Bin Mode is active — One Shot works on base (average) calls only."
+  - server.py set_bot_mode 409: "One Shot isn't available right now — this bot's Sub-Bin Mode is active. One Shot works on base (average) calls only."
+- Backend syntax OK, frontend clean compile. Preview only — needs deploy.

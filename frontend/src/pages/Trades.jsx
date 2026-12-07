@@ -786,7 +786,7 @@ function BotRow({ bot, onDone }) {
         <button
           onClick={() => {
             if (oneShotLocked) {
-              toast.error("Sub-Bin Mode active hai — One Shot sirf base (average) calls tak hi kaam karta hai.");
+              toast.error("Sub-Bin Mode is active — One Shot works on base (average) calls only.");
               return;
             }
             mode !== "oneshot" && setModal("oneshot");
@@ -818,7 +818,7 @@ function BotRow({ bot, onDone }) {
       {oneShotLocked && (
         <div className="flex items-center gap-1 mt-1.5 text-[10px] font-semibold" style={{ color: "var(--text-mute)" }} data-testid={`bot-oneshot-locked-note-${bot.symbol}`}>
           <Lock size={10} className="shrink-0" />
-          <span>Sub-Bin Mode active — One Shot sirf base calls tak. Abhi locked hai.</span>
+          <span>Sub-Bin Mode active — One Shot works on base calls only. Locked for now.</span>
         </div>
       )}
 
