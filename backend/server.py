@@ -4237,6 +4237,18 @@ async def bot_events(symbol: str, user: dict = Depends(get_current_user), limit:
     return rows
 
 
+# Binance ~0.1% buy + ~0.1% sell = ~0.2% of the trade volume. We subtract this
+# from the GROSS profit so every profit figure in Trade History and Revenue is
+# the NET realized profit that actually lands in the user's balance. The deduction
+# is applied on the trade volume (sell proceeds), not just the profit. No separate
+# fee line is shown anywhere — the displayed number is final & clean.
+BINANCE_FEE_RATE = 0.002
+
+
+def _net_profit(gross, volume) -> float:
+    return (gross or 0.0) - abs(volume or 0.0) * BINANCE_FEE_RATE
+
+
 # ==== Transactions ====
 @api.get("/transactions")
 async def list_transactions(
@@ -4252,6 +4264,9 @@ async def list_transactions(
         # Match all created_at ISO strings that start with the given YYYY-MM-DD
         q["created_at"] = {"$regex": f"^{date}"}
     rows = await db.transactions.find(q, {"_id": 0}).sort("created_at", -1).to_list(limit)
+    for r in rows:
+        if r.get("side") == "SELL":
+            r["profit"] = round(_net_profit(r.get("profit"), r.get("amount")), 4)
     return rows
 
 
@@ -4322,7 +4337,9 @@ async def _income_summary(uid):
         {"$match": {"user_id": uid, "side": "SELL", "profit": {"$gt": 0}}},
         {"$addFields": {"_dt": {"$dateFromString": {"dateString": "$created_at", "onError": None, "onNull": None}}}},
         {"$addFields": {"_day": _day_expr}},
-        {"$group": {"_id": "$_day", "total": {"$sum": "$profit"}}},
+        {"$group": {"_id": "$_day", "total": {"$sum": {"$subtract": [
+            {"$ifNull": ["$profit", 0]},
+            {"$multiply": [{"$abs": {"$ifNull": ["$amount", 0]}}, BINANCE_FEE_RATE]}]}}}},
     ]).to_list(10000)
     bt = await db.bot_transactions.aggregate([
         {"$match": {"user_id": uid, "kind": {"$in": INCOME_KINDS}, "amount": {"$gt": 0}}},
@@ -4408,7 +4425,7 @@ async def _income_history_page(uid, tab, date, cursor, limit):
         ).sort("created_at", -1).to_list(limit + 1)
         for s in sells:
             rows.append({"id": s.get("id") or s["created_at"], "category": "trading_profit",
-                         "level": None, "amount": round(float(s.get("profit") or 0.0), 4),
+                         "level": None, "amount": round(_net_profit(s.get("profit"), s.get("amount")), 4),
                          "created_at": s["created_at"], "note": s.get("symbol", ""),
                          "trade": {"symbol": s.get("symbol", ""),
                                    "order_id": s.get("binance_order_id") or s.get("id", ""),
@@ -4448,8 +4465,10 @@ async def revenue_income(tab: Optional[str] = None, date: Optional[str] = None,
 @api.get("/revenue/summary")
 async def revenue_summary(user: dict = Depends(get_current_user)):
     rows = await db.transactions.find(
-        {"user_id": user["id"], "side": "SELL"}, {"_id": 0, "profit": 1, "created_at": 1, "symbol": 1}
+        {"user_id": user["id"], "side": "SELL"}, {"_id": 0, "profit": 1, "amount": 1, "created_at": 1, "symbol": 1}
     ).to_list(1000)
+    for r in rows:
+        r["profit"] = _net_profit(r.get("profit"), r.get("amount"))
     total = sum(r.get("profit", 0.0) for r in rows)
 
     # last 14 days by date + today's total (IST daily boundary)
@@ -4513,10 +4532,12 @@ async def revenue_pair(symbol: str, user: dict = Depends(get_current_user)):
     symbol = symbol.upper()
     rows = await db.transactions.find(
         {"user_id": user["id"], "symbol": symbol},
-        {"_id": 0, "profit": 1, "created_at": 1, "side": 1},
+        {"_id": 0, "profit": 1, "amount": 1, "created_at": 1, "side": 1},
     ).to_list(2000)
     sells = [r for r in rows if r.get("side") == "SELL"]
     buys = [r for r in rows if r.get("side") == "BUY"]
+    for r in sells:
+        r["profit"] = _net_profit(r.get("profit"), r.get("amount"))
     total = sum(r.get("profit", 0.0) for r in sells)
     today_str = ist_today()
     today = sum(r.get("profit", 0.0) for r in sells if ist_date(r.get("created_at")) == today_str)

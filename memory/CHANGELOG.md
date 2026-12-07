@@ -1,4 +1,18 @@
-## 2026-12-07 — FEATURE: "Total Portfolio P&L" combined headline in SBM modal
+## 2026-12-07 — FEATURE: Revenue + Trade History now show NET profit (minus 0.2% Binance fee)
+- Request: Revenue cards & Trade History ka profit se Binance ki ~0.2% trading fee (0.1% buy + 0.1% sell) automatically minus karke NET realized profit dikhana; deduction poore trade volume (sell proceeds) par, sirf profit par nahi; koi alag fee line nahi (data clean).
+- WHY: abhi gross profit dikhta tha → user ko lagta tha TradeSkill pe zyada profit, par Binance balance se mismatch.
+- FIX (backend, server.py): added BINANCE_FEE_RATE=0.002 + helper _net_profit(gross, volume)=gross − 0.002×|volume|. Applied (read-time, non-destructive — stored raw profit untouched) in all user-facing SELL-profit surfaces:
+  (1) GET /transactions — each SELL row profit → net; (2) _income_summary aggregation — $sum uses $subtract(profit, 0.002×amount); (3) _income_history_page — trading_profit row amount → net; (4) /revenue/summary — total/today/daily/by_date/by_symbol all net; (5) /revenue/pair/{symbol} — cumulative/today net. MLM commission income kinds NOT touched (no Binance fee on those).
+- VERIFIED (curl, seeded FEETEST: SELL vol$100/gross$1.00 & vol$50/gross$0.50): transactions→0.80 & 0.40; revenue/pair cumulative=1.2 (gross1.5−0.3fee); revenue/summary by_symbol=1.2; revenue/income trading_profit=0.8 & 0.4. BUY rows unchanged. Test data cleaned.
+- CAVEAT (told user): display-layer flat 0.2%. If a user pays Binance fees in USDT, _execute_trade's _parse_fill may already net the sell-side quote commission → slight over-deduction (double). Most users pay in BNB (fee in base/BNB, not netted) so stored profit is gross → this is the correct single fee deduction. Needs deploy to live.
+
+
+- Request: main Trade card ne pehle "Floating P&L" as base-only dikhaya; user ko poori position (base + sub-bins) ka combined result chahiye.
+- FIX (frontend only, Trades.jsx BotRow): removed base-only strip (_mSubs/baseQtyM/baseCostM/baseAvgM). floating/floatPct now = engine's full blended position = qty×(live−avg) and (live−avg)/avg×100 — which EQUALS basePortion + sum(each sub's own P&L). Label "Floating P&L" → "Total Portfolio P&L". testid bot-total-pnl-{symbol}. SBM modal still shows the base vs sub-bins split separately.
+- VERIFIED (preview, seeded SOLUSDT base+3 subs, live $61.07, avg 94.0436, qty 0.74434): main card = -$24.54 (-35.06%) == 0.74434×(61.07−94.0436). Compiled clean; seed removed.
+- NOTE: display-only, no execution change. Deploy = frontend rebuild + nginx reload.
+
+
 - Request: show base calls P&L + sub-bins P&L COMBINED so the user sees the whole position's profit/loss at a glance (not only the separated Main vs Sub-Bins numbers).
 - FIX (frontend only, Trades.jsx SBMModal): added a headline "Total Portfolio P&L" row ABOVE the Main Position / Sub-Bins breakdown. Value = basePortion (base floating P&L) + subPnlTotal (sum of each sub-bin's own-entry floating P&L); % = total/totalCost. Added vars subPnlTotal, totalPortfolioPnl, totalPortfolioCost, totalPortfolioPct. Sub-Bins row now reuses subPnlTotal (removed duplicate inline IIFE calc). data-testid: sbm-total-portfolio-row, sbm-total-portfolio-pnl.
 - VERIFIED (preview, admin, seeded SOLUSDT base+3 subs): Total -$23.52 (-33.61%) == Main -$14.25 + Sub-Bins -$9.27 (exact sum). Frontend compiled clean; seed bot + seed script removed.

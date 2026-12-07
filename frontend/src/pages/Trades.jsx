@@ -666,17 +666,12 @@ function BotRow({ bot, onDone }) {
   const qty = bot.position_qty || 0;
   const avg = bot.avg_price || 0;
   const hasPos = qty > 0 && avg > 0;
-  // MAIN POSITION = base calls only (Entry..C{start-1}). Sub-bins are fully independent
-  // and must NOT blend into the main position's average or P&L. Strip the holding subs
-  // out of the engine's blended qty/avg to get the true base-only figures.
-  const _mSubs = (bot.sub_positions || []).filter((sp) => sp.state === "holding" && (sp.qty || 0) > 0);
-  const _mSubQty = _mSubs.reduce((s, sp) => s + (sp.qty || 0), 0);
-  const _mSubCost = _mSubs.reduce((s, sp) => s + (sp.qty || 0) * (sp.buy_price || 0), 0);
-  const baseQtyM = Math.max(0, qty - _mSubQty);
-  const baseCostM = qty * avg - _mSubCost;
-  const baseAvgM = baseQtyM > 1e-9 ? baseCostM / baseQtyM : 0;
-  const floating = baseQtyM > 1e-9 ? baseQtyM * live - baseCostM : 0;
-  const floatPct = baseCostM > 0 ? (floating / baseCostM) * 100 : 0;
+  // MAIN CARD P&L = TOTAL PORTFOLIO P&L (base calls + ALL sub-bins combined).
+  // This equals the engine's full blended position: qty × (live − avg cost).
+  // (= basePortion + every sub-bin's own P&L — they cancel to this exact figure.)
+  // The base-only vs sub-bins split is still shown separately inside the SBM modal.
+  const floating = hasPos ? qty * live - qty * avg : 0;
+  const floatPct = avg > 0 ? ((live - avg) / avg) * 100 : 0;
   const negative = floating < 0;
   const round = bot.cycles_completed || 0; // eslint-disable-line no-unused-vars
   const mode = bot.trade_mode || "cycle";
@@ -860,8 +855,8 @@ function BotRow({ bot, onDone }) {
           </div>
         </div>
         <div className="text-center">
-          <div className="text-[10px] font-semibold" style={{ color: "var(--text-mute)" }}>Floating P&L</div>
-          <div className="text-[15px] font-black tabular-nums leading-tight" style={{ color: hasPos ? (negative ? "var(--bad)" : "var(--good)") : "var(--text-mute)" }}>
+          <div className="text-[10px] font-semibold" style={{ color: "var(--text-mute)" }}>Total Portfolio P&L</div>
+          <div className="text-[15px] font-black tabular-nums leading-tight" style={{ color: hasPos ? (negative ? "var(--bad)" : "var(--good)") : "var(--text-mute)" }} data-testid={`bot-total-pnl-${bot.symbol}`}>
             {hasPos ? `$${negative ? "-" : "+"}${fmtNum(Math.abs(floating), 2)}` : "—"}
             {hasPos && (
               <span className="text-[10.5px] font-bold"> ({negative ? "" : "+"}{fmtNum(floatPct, 2)}%)</span>
