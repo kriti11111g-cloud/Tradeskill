@@ -235,11 +235,17 @@ export default function Transactions() {
           const isOpen = openId === t.id;
           const isSell = t.side === "SELL";
           const sideColor = isSell ? "#F87171" : "var(--good)";
+          const sideSolid = isSell ? "#F87171" : "#10B981";
+          const sideFaint = isSell ? "rgba(248,113,113,0.35)" : "rgba(16,185,129,0.35)";
           const profitPositive = (t.profit || 0) >= 0;
           return (
             <div
               key={t.id}
               data-testid={`tx-row-${t.id}`}
+              style={{
+                border: `1.5px solid ${sideFaint}`,
+                borderLeft: `4px solid ${sideSolid}`,
+              }}
               className={`app-card rounded-xl overflow-hidden transition ${
                 isOpen ? "!border-[color:var(--primary)]/50" : "hover:border-[color:var(--primary)]/30"
               }`}

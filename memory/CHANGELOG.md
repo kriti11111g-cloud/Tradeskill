@@ -1,4 +1,9 @@
-## 2026-12-07 — Trade History time: UTC → IST
+## 2026-12-07 — Trade History cards: colored border (BUY green / SELL red)
+- Request (screenshot, live): history cards par border lagao.
+- FIX (Transactions.jsx): each tx card inline style — 1.5px faint full border + 4px solid left-accent, colored by side (BUY #10B981 green, SELL #F87171 red). Buy/sell instantly distinguishable. Open-state primary highlight preserved.
+- VERIFIED (preview screenshot): green borders on BUY, red on SELL. Compiled clean.
+
+
 - Request: Trade History (/transactions) ka time UTC ki jagah IST dikhe.
 - FIX (Transactions.jsx): fmtDateUTC/fmtTimeUTC/fmtFullUTC → fmtDateIST/fmtTimeIST/fmtFullIST using timeZone "Asia/Kolkata"; labels "UTC" → "IST". Row + expanded Date + date-filter label all IST.
 - VERIFIED (preview): 14:25 UTC → 19:55 IST; page shows IST only (0 UTC). Compiled clean.
