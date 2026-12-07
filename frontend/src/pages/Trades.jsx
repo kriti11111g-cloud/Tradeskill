@@ -27,7 +27,6 @@ const fmtPrice = (v) => {
 
 const GRAD = "linear-gradient(90deg, #2563EB, #10B981)";
 // Sub-Beam Mode begins at the 5th safety order; calls 1-4 only build the average.
-const SBM_START = 5;
 
 /* Confirmation popup — Sell / One Shot / Cycle sab isi se */
 function ConfirmModal({ open, title, desc, confirmLabel, danger, onConfirm, onCancel }) {
@@ -298,6 +297,12 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
   const baseAvg = baseQty > 1e-9 ? baseCost / baseQty : 0;
   const initReconQty = initialLevels.filter((l) => l.filled && l.qty > 0 && l.entry_price > 0).reduce((s, l) => s + l.qty, 0);
   const basePortion = hasPos ? baseQty * curPx - baseCost : 0;
+  // Sub-bins combined floating P&L (each at its OWN entry) + the TOTAL PORTFOLIO view
+  // = base calls P&L + all sub-bins P&L, so the user sees the full combined position.
+  const subPnlTotal = _subFilled.reduce((s, l) => s + (curPx - l.entry_price) * l.qty, 0);
+  const totalPortfolioPnl = basePortion + subPnlTotal;
+  const totalPortfolioCost = baseCost + _subCost;
+  const totalPortfolioPct = totalPortfolioCost > 0 ? (totalPortfolioPnl / totalPortfolioCost) * 100 : 0;
   const wtp = data?.whole_take_profit_ratio || 0;
   const initSell = initAvg > 0 ? initAvg * (1 + wtp / 100) : 0;
   // Sub-Beam positions only start from `subStart` (5th order). Calls 1..4 only average.
@@ -563,11 +568,31 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
               </div>
             </div>
 
+            {/* ===== TOTAL PORTFOLIO P&L = base calls + ALL sub-bins combined =====
+                Ek headline number jisme base aur sub-bins dono ka floating P&L jud kar
+                aata hai — user ko poori position (mila kar) ka sahi profit/loss dikhta hai.
+                Neeche base aur sub-bins ka alag breakdown bhi dikhta hai. */}
+            {hasPos && (baseQty > 1e-9 || _subFilled.length > 0) && (
+              <div className="mt-3 rounded-xl px-4 py-3 flex items-center justify-between"
+                style={{ background: totalPortfolioPnl < 0 ? "rgba(239,68,68,0.12)" : "rgba(16,185,129,0.12)",
+                         border: `1.5px solid ${totalPortfolioPnl < 0 ? "rgba(239,68,68,0.5)" : "rgba(16,185,129,0.5)"}` }}
+                data-testid="sbm-total-portfolio-row">
+                <div>
+                  <div className="text-[11px] font-black uppercase tracking-wide" style={{ color: "var(--text-mute)" }}>Total Portfolio P&amp;L</div>
+                  <div className="text-[10px] font-semibold" style={{ color: "var(--text-mute)" }}>base calls + {_subFilled.length} sub-bins combined</div>
+                </div>
+                <div className="text-[22px] font-black tabular-nums text-right" style={{ color: totalPortfolioPnl < 0 ? "var(--bad)" : "var(--good)" }} data-testid="sbm-total-portfolio-pnl">
+                  {totalPortfolioPnl < 0 ? "-" : "+"}${fmtNum(Math.abs(totalPortfolioPnl), 2)}
+                  {totalPortfolioCost > 0 && <span className="text-[12px] font-bold"> ({totalPortfolioPct >= 0 ? "+" : ""}{fmtNum(totalPortfolioPct, 2)}%)</span>}
+                </div>
+              </div>
+            )}
+
             {/* MAIN POSITION P&L = base calls only (Entry..C{start-1}), at the base-only
                 average. Sub-bins are independent and shown separately below — their
                 profit does NOT blend into this number. Matches the main card exactly. */}
             {hasPos && baseQty > 1e-9 && (
-              <div className="mt-3 rounded-xl px-3.5 py-2.5 flex items-center justify-between"
+              <div className="mt-2 rounded-xl px-3.5 py-2.5 flex items-center justify-between"
                 style={{ background: basePortion < 0 ? "rgba(239,68,68,0.08)" : "rgba(16,185,129,0.08)",
                          border: `1px solid ${basePortion < 0 ? "rgba(239,68,68,0.35)" : "rgba(16,185,129,0.35)"}` }}>
                 <div className="text-[11px] font-black uppercase tracking-wide" style={{ color: "var(--text-mute)" }}>Main Position P&amp;L · base calls</div>
@@ -582,14 +607,9 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
               <div className="mt-2 rounded-xl px-3.5 py-2.5 flex items-center justify-between"
                 style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
                 <div className="text-[11px] font-black uppercase tracking-wide" style={{ color: "var(--text-mute)" }}>Sub-Bins P&amp;L · {_subFilled.length} independent</div>
-                {(() => {
-                  const subPnl = _subFilled.reduce((s, l) => s + (curPx - l.entry_price) * l.qty, 0);
-                  return (
-                    <div className="text-[16px] font-black tabular-nums" style={{ color: subPnl < 0 ? "var(--bad)" : "var(--good)" }} data-testid="sbm-subbins-pnl">
-                      {subPnl < 0 ? "-" : "+"}${fmtNum(Math.abs(subPnl), 2)}
-                    </div>
-                  );
-                })()}
+                <div className="text-[16px] font-black tabular-nums" style={{ color: subPnlTotal < 0 ? "var(--bad)" : "var(--good)" }} data-testid="sbm-subbins-pnl">
+                  {subPnlTotal < 0 ? "-" : "+"}${fmtNum(Math.abs(subPnlTotal), 2)}
+                </div>
               </div>
             )}
 

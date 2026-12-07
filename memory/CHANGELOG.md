@@ -1,3 +1,12 @@
+## 2026-12-07 — FEATURE: "Total Portfolio P&L" combined headline in SBM modal
+- Request: show base calls P&L + sub-bins P&L COMBINED so the user sees the whole position's profit/loss at a glance (not only the separated Main vs Sub-Bins numbers).
+- FIX (frontend only, Trades.jsx SBMModal): added a headline "Total Portfolio P&L" row ABOVE the Main Position / Sub-Bins breakdown. Value = basePortion (base floating P&L) + subPnlTotal (sum of each sub-bin's own-entry floating P&L); % = total/totalCost. Added vars subPnlTotal, totalPortfolioPnl, totalPortfolioCost, totalPortfolioPct. Sub-Bins row now reuses subPnlTotal (removed duplicate inline IIFE calc). data-testid: sbm-total-portfolio-row, sbm-total-portfolio-pnl.
+- VERIFIED (preview, admin, seeded SOLUSDT base+3 subs): Total -$23.52 (-33.61%) == Main -$14.25 + Sub-Bins -$9.27 (exact sum). Frontend compiled clean; seed bot + seed script removed.
+- CLEANUP: removed dead `const SBM_START = 5;` (unused; real logic uses data.sub_position_start=4).
+- NOTE: display-layer only, no execution/accounting change. Deploy = frontend rebuild + nginx reload.
+- QA (this session, demo engine _bot_tick, controlled ticks — all PASS): (A) SBM C4 TP+0.25% callback sell independent, base untouched; (B) ceiling-cross retire + rebuy-guard (no rebuy at/above ceiling, rebuy only below on green bounce); (C) partial recovery deepest-first (C6→C5→C4) then base LAST at its own TP. Guards confirmed: base never sells below base_avg (server.py:4072); no sub sells below its own entry (server.py:3952). Average is dollar-weighted (server.py:3597-3600 / demo 3683-3685).
+
+
 ## 2026-12-01 — FEATURE: Revenue history — calendar date picker (full history, all tabs)
 - Report: Revenue page history showed only TODAY (e.g. "01 Dec · 28 trades") even though user traded many days. Cause: /revenue/income capped history[:400]; a big-team user's daily commission/royalty records fill the 400 window, starving older trading_profit days.
 - FIX backend (/revenue/income): added optional ?date=YYYY-MM-DD. When given, queries bot_transactions + transactions filtered to that IST day (UTC range on created_at), returns the FULL day's history (no 400 cap), plus "date" in response. Bad date → safe fallback (no crash). Default (no date) unchanged.
