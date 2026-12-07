@@ -1,4 +1,11 @@
-## 2026-12-07 — FEATURE: Revenue + Trade History now show NET profit (minus 0.2% Binance fee)
+## 2026-12-07 — FEATURE: Asset section "Swap (Coming Soon)" → "Trade" (opens Trade History)
+- Request: Asset (Wallet) page ke Deposit/Send/P2P/Swap row me Swap "Coming Soon" card hatao; uski jagah "Trade" card jo poori Binance-synced order history dikhaye (order number, qty, deal amount, time).
+- FIX (frontend only, Wallet.jsx): swap card → trade card (CandlestickChart icon, label "Trade", testid wallet-trade); onClick ab navigate("/transactions"). Removed unused toast + Repeat imports.
+- NOTE: /transactions (Transactions.jsx) "Trade History" page PEHLE SE bana tha — har Buy/Sell row, expand par Order Number (binance_order_id), Filled Quantity, Deal Amount (USDT), Avg Buy Price, Profit, Mode, Source, exchange badge. Real stored exchange fills se (= jo bot ne Binance par actually execute kiya). SELL profit ab NET (0.2% fee minus) dikhata hai.
+- VERIFIED (preview screenshots): Asset row = Deposit/Send/P2P/Trade; Trade click → Trade History opens with ZEC rows, SELL net profit +$0.08/+$1.21. Compiled clean.
+- CAVEAT: data = bot ke execute kiye orders (stored at execution, real trades me actual Binance order id). Binance par alag se (bot ke bahar) kiye manual trades isme nahi aate — ye live /myTrades re-fetch nahi hai.
+
+
 - Request: Revenue cards & Trade History ka profit se Binance ki ~0.2% trading fee (0.1% buy + 0.1% sell) automatically minus karke NET realized profit dikhana; deduction poore trade volume (sell proceeds) par, sirf profit par nahi; koi alag fee line nahi (data clean).
 - WHY: abhi gross profit dikhta tha → user ko lagta tha TradeSkill pe zyada profit, par Binance balance se mismatch.
 - FIX (backend, server.py): added BINANCE_FEE_RATE=0.002 + helper _net_profit(gross, volume)=gross − 0.002×|volume|. Applied (read-time, non-destructive — stored raw profit untouched) in all user-facing SELL-profit surfaces:

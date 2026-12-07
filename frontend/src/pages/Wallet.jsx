@@ -1,9 +1,8 @@
 import { useEffect, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import { toast } from "sonner";
 import {
   ArrowDownToLine, ArrowUpToLine, ArrowRightLeft, RefreshCw, Zap, Search,
-  Eye, EyeOff, CalendarDays, ChevronRight, X, Send, Repeat,
+  Eye, EyeOff, CalendarDays, ChevronRight, X, Send, CandlestickChart,
 } from "lucide-react";
 import api, { formatApiError } from "@/lib/api";
 import { fmtUSD, fmtNum } from "@/lib/format";
@@ -196,12 +195,12 @@ export default function Wallet() {
                 { t: "deposit", label: "Deposit", Icon: ArrowDownToLine, testid: "wallet-deposit" },
                 { t: "withdraw", label: "Send", Icon: Send, testid: "wallet-send" },
                 { t: "p2p", label: "P2P", Icon: ArrowRightLeft, testid: "wallet-p2p" },
-                { t: "swap", label: "Swap", Icon: Repeat, testid: "wallet-swap" },
+                { t: "trade", label: "Trade", Icon: CandlestickChart, testid: "wallet-trade" },
               ].map(({ t, label, Icon, testid }) => (
                 <button
                   key={t}
                   onClick={() =>
-                    t === "swap" ? toast("Swap — Coming Soon 🚀") : navigate(`/bot?action=${t}`)
+                    t === "trade" ? navigate("/transactions") : navigate(`/bot?action=${t}`)
                   }
                   className="flex flex-col items-center gap-1.5 py-3 rounded-xl transition active:scale-95"
                   style={{
