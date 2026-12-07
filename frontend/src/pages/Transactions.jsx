@@ -27,24 +27,26 @@ const ExBadge = ({ ex, size = 11 }) => {
   );
 };
 
-const fmtDateUTC = (iso) => {
+const fmtDateIST = (iso) => {
   if (!iso) return "";
-  return new Date(iso).toLocaleDateString(undefined, {
+  return new Date(iso).toLocaleDateString("en-GB", {
     month: "short",
     day: "2-digit",
     year: "numeric",
-    timeZone: "UTC",
+    timeZone: "Asia/Kolkata",
   });
 };
-const fmtTimeUTC = (iso) => {
+const fmtTimeIST = (iso) => {
   if (!iso) return "";
-  const d = new Date(iso);
-  const hh = String(d.getUTCHours()).padStart(2, "0");
-  const mm = String(d.getUTCMinutes()).padStart(2, "0");
-  const ss = String(d.getUTCSeconds()).padStart(2, "0");
-  return `${hh}:${mm}:${ss}`;
+  return new Date(iso).toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+    timeZone: "Asia/Kolkata",
+  });
 };
-const fmtFullUTC = (iso) => (iso ? `${fmtDateUTC(iso)} · ${fmtTimeUTC(iso)} UTC` : "");
+const fmtFullIST = (iso) => (iso ? `${fmtDateIST(iso)} · ${fmtTimeIST(iso)} IST` : "");
 
 const BinanceLogo = ({ size = 12 }) => (
   <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2500 2500" width={size} height={size} aria-hidden>
@@ -130,7 +132,7 @@ export default function Transactions() {
     next.delete(key);
     setSearchParams(next);
   };
-  const dateLabel = dateFilter ? fmtDateUTC(dateFilter + "T00:00:00Z") : "";
+  const dateLabel = dateFilter ? fmtDateIST(dateFilter + "T00:00:00Z") : "";
 
   return (
     <div className="pb-24">
@@ -281,7 +283,7 @@ export default function Transactions() {
                     className="text-[9px] text-[color:var(--text-mute)] mt-1 leading-none"
                     style={monoNum}
                   >
-                    {fmtDateUTC(t.created_at)} · {fmtTimeUTC(t.created_at).slice(0, 5)} UTC
+                    {fmtDateIST(t.created_at)} · {fmtTimeIST(t.created_at).slice(0, 5)} IST
                   </div>
                 </div>
 
@@ -341,7 +343,7 @@ export default function Transactions() {
                   data-testid={`tx-detail-${t.id}`}
                   style={monoNum}
                 >
-                  <KV label="Date" value={fmtFullUTC(t.created_at)} />
+                  <KV label="Date" value={fmtFullIST(t.created_at)} />
                   <KV
                     label="Order Number"
                     value={t.binance_order_id ? String(t.binance_order_id) : t.id.slice(0, 8) + "…" + t.id.slice(-4)}

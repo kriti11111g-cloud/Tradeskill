@@ -1,4 +1,9 @@
-## 2026-12-07 — FEATURE: Asset section "Swap (Coming Soon)" → "Trade" (opens Trade History)
+## 2026-12-07 — Trade History time: UTC → IST
+- Request: Trade History (/transactions) ka time UTC ki jagah IST dikhe.
+- FIX (Transactions.jsx): fmtDateUTC/fmtTimeUTC/fmtFullUTC → fmtDateIST/fmtTimeIST/fmtFullIST using timeZone "Asia/Kolkata"; labels "UTC" → "IST". Row + expanded Date + date-filter label all IST.
+- VERIFIED (preview): 14:25 UTC → 19:55 IST; page shows IST only (0 UTC). Compiled clean.
+
+
 - Request: Asset (Wallet) page ke Deposit/Send/P2P/Swap row me Swap "Coming Soon" card hatao; uski jagah "Trade" card jo poori Binance-synced order history dikhaye (order number, qty, deal amount, time).
 - FIX (frontend only, Wallet.jsx): swap card → trade card (CandlestickChart icon, label "Trade", testid wallet-trade); onClick ab navigate("/transactions"). Removed unused toast + Repeat imports.
 - NOTE: /transactions (Transactions.jsx) "Trade History" page PEHLE SE bana tha — har Buy/Sell row, expand par Order Number (binance_order_id), Filled Quantity, Deal Amount (USDT), Avg Buy Price, Profit, Mode, Source, exchange badge. Real stored exchange fills se (= jo bot ne Binance par actually execute kiya). SELL profit ab NET (0.2% fee minus) dikhata hai.
