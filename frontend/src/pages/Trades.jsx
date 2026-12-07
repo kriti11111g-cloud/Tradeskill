@@ -563,19 +563,33 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
               </div>
             </div>
 
-            {/* Total P&L across ALL held calls = position_qty × (live − avg cost) — the
-                SAME basis as the main card's Floating P&L, so the two screens always
-                agree. Uses the engine's actual held quantity (matches the exchange).
-                Per-call cards below are indicative of each buy price. */}
-            {hasPos && (
+            {/* MAIN POSITION P&L = base calls only (Entry..C{start-1}), at the base-only
+                average. Sub-bins are independent and shown separately below — their
+                profit does NOT blend into this number. Matches the main card exactly. */}
+            {hasPos && baseQty > 1e-9 && (
               <div className="mt-3 rounded-xl px-3.5 py-2.5 flex items-center justify-between"
-                style={{ background: (qty * curPx - qty * avg) < 0 ? "rgba(239,68,68,0.08)" : "rgba(16,185,129,0.08)",
-                         border: `1px solid ${(qty * curPx - qty * avg) < 0 ? "rgba(239,68,68,0.35)" : "rgba(16,185,129,0.35)"}` }}>
-                <div className="text-[11px] font-black uppercase tracking-wide" style={{ color: "var(--text-mute)" }}>Total P&amp;L · all calls</div>
-                <div className="text-[18px] font-black tabular-nums" style={{ color: (qty * curPx - qty * avg) < 0 ? "var(--bad)" : "var(--good)" }} data-testid="sbm-total-pnl">
-                  {(qty * curPx - qty * avg) < 0 ? "-" : "+"}${fmtNum(Math.abs(qty * curPx - qty * avg), 2)}
-                  {avg > 0 && <span className="text-[11px] font-bold"> ({((curPx - avg) / avg) * 100 >= 0 ? "+" : ""}{fmtNum(((curPx - avg) / avg) * 100, 2)}%)</span>}
+                style={{ background: basePortion < 0 ? "rgba(239,68,68,0.08)" : "rgba(16,185,129,0.08)",
+                         border: `1px solid ${basePortion < 0 ? "rgba(239,68,68,0.35)" : "rgba(16,185,129,0.35)"}` }}>
+                <div className="text-[11px] font-black uppercase tracking-wide" style={{ color: "var(--text-mute)" }}>Main Position P&amp;L · base calls</div>
+                <div className="text-[18px] font-black tabular-nums" style={{ color: basePortion < 0 ? "var(--bad)" : "var(--good)" }} data-testid="sbm-total-pnl">
+                  {basePortion < 0 ? "-" : "+"}${fmtNum(Math.abs(basePortion), 2)}
+                  {baseCost > 0 && <span className="text-[11px] font-bold"> ({(basePortion / baseCost) * 100 >= 0 ? "+" : ""}{fmtNum((basePortion / baseCost) * 100, 2)}%)</span>}
                 </div>
+              </div>
+            )}
+            {/* Sub-bins combined live P&L — realized/booked SEPARATELY from the main position. */}
+            {_subFilled.length > 0 && (
+              <div className="mt-2 rounded-xl px-3.5 py-2.5 flex items-center justify-between"
+                style={{ background: "var(--surface)", border: "1px solid var(--border)" }}>
+                <div className="text-[11px] font-black uppercase tracking-wide" style={{ color: "var(--text-mute)" }}>Sub-Bins P&amp;L · {_subFilled.length} independent</div>
+                {(() => {
+                  const subPnl = _subFilled.reduce((s, l) => s + (curPx - l.entry_price) * l.qty, 0);
+                  return (
+                    <div className="text-[16px] font-black tabular-nums" style={{ color: subPnl < 0 ? "var(--bad)" : "var(--good)" }} data-testid="sbm-subbins-pnl">
+                      {subPnl < 0 ? "-" : "+"}${fmtNum(Math.abs(subPnl), 2)}
+                    </div>
+                  );
+                })()}
               </div>
             )}
 
@@ -632,8 +646,17 @@ function BotRow({ bot, onDone }) {
   const qty = bot.position_qty || 0;
   const avg = bot.avg_price || 0;
   const hasPos = qty > 0 && avg > 0;
-  const floating = hasPos ? qty * live - qty * avg : 0;
-  const floatPct = hasPos && avg > 0 ? ((live - avg) / avg) * 100 : 0;
+  // MAIN POSITION = base calls only (Entry..C{start-1}). Sub-bins are fully independent
+  // and must NOT blend into the main position's average or P&L. Strip the holding subs
+  // out of the engine's blended qty/avg to get the true base-only figures.
+  const _mSubs = (bot.sub_positions || []).filter((sp) => sp.state === "holding" && (sp.qty || 0) > 0);
+  const _mSubQty = _mSubs.reduce((s, sp) => s + (sp.qty || 0), 0);
+  const _mSubCost = _mSubs.reduce((s, sp) => s + (sp.qty || 0) * (sp.buy_price || 0), 0);
+  const baseQtyM = Math.max(0, qty - _mSubQty);
+  const baseCostM = qty * avg - _mSubCost;
+  const baseAvgM = baseQtyM > 1e-9 ? baseCostM / baseQtyM : 0;
+  const floating = baseQtyM > 1e-9 ? baseQtyM * live - baseCostM : 0;
+  const floatPct = baseCostM > 0 ? (floating / baseCostM) * 100 : 0;
   const negative = floating < 0;
   const round = bot.cycles_completed || 0; // eslint-disable-line no-unused-vars
   const mode = bot.trade_mode || "cycle";

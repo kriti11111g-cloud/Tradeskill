@@ -535,3 +535,13 @@ cd /opt/tradeskill && git pull && cd frontend && PATH="/usr/bin:$PATH" yarn buil
 - Per-card cards KEEP own-entry P&L (cont-24) as indicative-per-buy; their sum can differ from the total due to recycling (documented in code comment).
 - Verified (ZEC SBM): TOTAL -$0.37 engine-based; main card uses identical formula+inputs → matches. Backend syntax OK.
 - KNOWN DEEPER ISSUE (unchanged): engine avg_price can drift in some bots (e.g. HYPE avg > max fill) — needs real production-data lot-level debugging to fix at source. Not resolvable in preview.
+
+## 2026-12-07 (cont-28): Sub-bins fully independent — NOT blended into main position's "Average All"
+- Dev instruction: positions after Initial Safety Orders must NOT blend into the main position's average entry ("Average All"); each sub-bin fully independent (own entry/size/TP); sub profit realizes separately without affecting main.
+- Already done previously: independent sub entry/size/TP cards, independent sub sells (own entry+TP), base-only whole-TP (cont-20).
+- This turn (display layer, NO money-core change): 
+  - Main card (BotRow) Floating P&L -> BASE ONLY: strip holding subs from blended qty/avg -> baseQtyM*(live)-baseCostM.
+  - SBM header: "Total P&L all calls" -> split into "MAIN POSITION P&L · base calls" (basePortion = base-only) + separate "SUB-BINS P&L · N independent" line (sum of sub own-entry P&L). Main card == SBM main position (same base-only formula).
+  - "Average (All)" already base-only (baseAvg = (qty*avg − subCost)/baseQty) — subs excluded.
+- Verified (seeded LTCUSDT: base 2@95, subs @88/@85, blended avg 90.75, live 35.62): Average(All)=$95.00 (base-only, NOT 90.75); Main P&L -$118.76 (base); Sub-Bins P&L -$101.76 (separate). Math correct. Frontend clean compile. Test bot deleted.
+- NOTE: internal engine still holds all coins in position_qty for exchange reconciliation; separation is at base-vs-sub accounting/display. Preview only — user must deploy.
