@@ -1,3 +1,12 @@
+## 2026-12-08 — UX: Smart-profit-lock banner now names the EXACT call(s) about to sell
+- User idea: the main trade card's "Smart profit lock active — riding the peak" banner was generic; user wanted it to say WHICH call (Base / C4 / C5 / C8…) hit its take-profit and is about to sell, so there's no confusion about which position will fire next.
+- CHANGE (Trades.jsx main card banner, ~line 937): replaced the single generic banner with a per-call list. Computes armed calls from bot.peak_price (Base) + each holding sub_position whose peak>0, resequenced to display labels (C4,C5,…) exactly like the SBM modal (sort by entry desc, label = sub_position_start+idx). Heading lists the armed names ("C4 & C6 riding the peak ↑"); body shows each armed call's peak → sell-trigger (peak×(1−callback%)). Non-armed calls (peak=0) are excluded. Banner now also shows when ONLY a sub-bin is armed (previously it only rendered when the base/whole was armed).
+- Also removed the confusing "(locking +0.17%)" line (that % was computed off the drifted avg and misled the user).
+- BUGFIX (cosmetic): fixed pre-existing double-"$" ("$$771.62") in both the main banner and the SBM modal "Riding peak" line — fmtPrice already prepends "$", so the literal "$" prefix was removed.
+- data-testid: bot-tp-trailing-{symbol} (banner), bot-armed-{symbol}-{label} (each call row).
+- VERIFIED (seeded SOL bot, admin): base peak reset by live tick (far below avg) so Base excluded; subs C4(peak97.3) & C6(peak95.1) shown with sells ≈ $97.11 / $94.91; non-armed C5(peak0) excluded. Clean single-$ render confirmed via screenshot. Test bot removed after.
+
+
 ## 2026-12-08 — BUGFIX (money-critical): SELL accounting drift — card showed FALSE profit while really in loss
 - Report (user video, ZEC live): main card / "Total Portfolio P&L" = +$0.32 (profit) but SBM breakdown Main Position -$2.48 + Sub-Bins -$3.23 = -$5.71 (loss). Header and true held-position sum disagreed; user feared base could TP-sell at a real loss.
 - ROOT CAUSE (_execute_trade SELL, server.py ~3725): on a sell it kept avg_price CONSTANT and set remaining_amt = remaining_qty × blended_avg. So when a CHEAP sub-bin sold, it was removed at the blended avg (not its own low cost) → the pricey base's implied avg got understated → engine avg drifted DOWN → main card showed false profit while real held coins were in loss; base_avg (derived from drifted avg) could also TP-trigger at a real loss.

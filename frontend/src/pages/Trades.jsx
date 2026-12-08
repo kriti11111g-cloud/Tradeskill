@@ -512,7 +512,7 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
           <div className="mt-2 rounded-lg px-2 py-1.5 flex items-center gap-1.5 text-[9.5px] font-semibold leading-snug" style={{ background: "rgba(16,185,129,0.09)", border: "1px solid rgba(16,185,129,0.3)" }} data-testid={`sbm-trailing-${lv.level}`}>
             <TrendingUp size={12} className="shrink-0" style={{ color: "var(--good)" }} />
             <span style={{ color: "var(--text-mute)" }}>
-              Riding peak <span className="font-black" style={{ color: "var(--ink)" }}>${fmtPrice(lv.peak)}</span> ↑ — sells on a {fmtNum(data?.whole_take_profit_callback || 0, 2)}% dip, ≈ <span className="font-black tabular-nums" style={{ color: "var(--good)" }}>${fmtPrice(lv.trail_sell_price)}</span>
+              Riding peak <span className="font-black" style={{ color: "var(--ink)" }}>{fmtPrice(lv.peak)}</span> ↑ — sells on a {fmtNum(data?.whole_take_profit_callback || 0, 2)}% dip, ≈ <span className="font-black tabular-nums" style={{ color: "var(--good)" }}>{fmtPrice(lv.trail_sell_price)}</span>
             </span>
           </div>
         )}
@@ -934,10 +934,25 @@ function BotRow({ bot, onDone }) {
         );
       })()}
 
-      {isRunning && hasPos && effPeak > 0 && (() => {
-        const peakNow = effPeak;
-        const sellTrigger = peakNow * (1 - tpCb / 100);
-        const lockedPct = avg > 0 ? ((sellTrigger - avg) / avg) * 100 : 0;
+      {isRunning && hasPos && (() => {
+        // Which specific calls have hit their take-profit and are now armed
+        // (riding the peak, about to sell on a red pullback). Base + each sub-bin
+        // that has a live peak. Names match the SBM modal (Base, C4, C5 …).
+        const sbmStart = bot.sub_position_start || 5;
+        const heldSubs = (bot.sub_positions || [])
+          .filter((s) => String(s.state || "") === "holding" && Number(s.qty || 0) > 0)
+          .sort((a, b) => Number(b.entry0 || b.buy_price || 0) - Number(a.entry0 || a.buy_price || 0));
+        const armed = [];
+        if (effPeak > 0) armed.push({ label: "Base", peak: effPeak, sell: effPeak * (1 - tpCb / 100) });
+        heldSubs.forEach((s, idx) => {
+          const pk = Number(s.peak || 0);
+          if (pk > 0) armed.push({ label: `C${sbmStart + idx}`, peak: pk, sell: pk * (1 - tpCb / 100) });
+        });
+        if (armed.length === 0) return null;
+        const names = armed.map((a) => a.label);
+        const nameStr = names.length === 1
+          ? names[0]
+          : names.slice(0, -1).join(", ") + " & " + names[names.length - 1];
         return (
           <div
             className="mt-2 rounded-lg px-2.5 py-2 flex items-start gap-2 text-[10.5px] font-semibold leading-snug"
@@ -945,12 +960,26 @@ function BotRow({ bot, onDone }) {
             data-testid={`bot-tp-trailing-${bot.symbol}`}
           >
             <TrendingUp size={14} className="shrink-0 mt-0.5" style={{ color: "var(--good)" }} />
-            <div>
+            <div className="min-w-0 flex-1">
               <div className="font-black" style={{ color: "var(--good)" }}>
-                Smart profit lock active — riding the peak ↑
+                Smart profit lock active — {nameStr} riding the peak ↑
               </div>
               <div style={{ color: "var(--text-mute)" }}>
-                The bot will NOT sell while the price keeps rising. Peak <span className="font-black" style={{ color: "var(--ink)" }}>${fmtPrice(peakNow)}</span> — it sells only on a <span className="font-black" style={{ color: "var(--bad)" }}>{fmtNum(tpCb, 2)}% red pullback</span>, around <span className="font-black tabular-nums" style={{ color: "var(--good)" }}>${fmtPrice(sellTrigger)}</span> (locking <span className="font-black">{lockedPct >= 0 ? "+" : ""}{fmtNum(lockedPct, 2)}%</span>).
+                {armed.length === 1 ? "This call hit" : "These calls hit"} the take-profit target. {armed.length === 1 ? "It sells" : "Each sells"} only on a <span className="font-black" style={{ color: "var(--bad)" }}>{fmtNum(tpCb, 2)}% red pullback</span>:
+              </div>
+              <div className="mt-1 space-y-0.5">
+                {armed.map((a) => (
+                  <div
+                    key={a.label}
+                    className="flex items-center justify-between gap-2"
+                    data-testid={`bot-armed-${bot.symbol}-${a.label}`}
+                  >
+                    <span className="font-black" style={{ color: "var(--ink)" }}>{a.label}</span>
+                    <span style={{ color: "var(--text-mute)" }}>
+                      peak <span className="font-black" style={{ color: "var(--ink)" }}>{fmtPrice(a.peak)}</span> → sells ≈ <span className="font-black tabular-nums" style={{ color: "var(--good)" }}>{fmtPrice(a.sell)}</span>
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
           </div>
