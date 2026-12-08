@@ -1,3 +1,15 @@
+## 2026-12-08 — CORRECTION: base uses PURE base-lot average (lot-based), reverted the wrong average-cost replay
+- Report (user, production, NEAR/USDT): modal showed +$0.85 (+2.14%) but main card +$0.32 (+0.81%); base Entry+C1 real avg $2.8865 was already +2.14% above at live $2.948 (above the +1.25% TP, Sells@ below live) yet the bot was NOT booking profit. User restated the rule: Entry..C3 form ONE fixed average; when THAT average is +1.25% up, book the base — sub-bins are separate and must NOT change the base average.
+- WHY the earlier same-day "replay" fix was WRONG: whole-position average-cost replay removes sold sub-bins at the blended average, which CONTAMINATES the remaining base average (pushes it up toward live). That made the base look like only +0.81% and suppressed the base TP trigger — the opposite of the user's lot-based rule.
+- CORRECTION (reverted replay, restored lot-based reconstruction everywhere):
+  - Base cost/avg = PURE current-cycle base fills (Entry..C{start-1}) via _reconstruct_initial_fills — fixed to its own orders, never touched by sub-bin sells.
+  - true_held (/bots, /bots/{symbol}) = base lots + held sub-bins (each at own cost) via _held_from_detail (reconstruct + subs). Reconciles to position_qty; not double-counted (base calls 0..start-1 and subs start.. are disjoint lot sets even when prices coincide).
+  - Sell engine base TP (_bot_tick): base_cost from the pure base fills (5% reconcile guard), so tp_trigger = pure_base_avg×(1+TP%).
+  - _true_held_from_txns neutered (returns 0,0) — no longer used for base logic.
+  - Frontend modal/main card unchanged from the true_held wiring: TOTAL = true_qty×live − true_cost, BASE = TOTAL − sub-bins.
+- VERIFIED (seeded NEAR: base Entry 6.793@~2.875 + C1 6.964, stored avg contaminated to $2.9487): true_avg = $2.8752 (pure), true_held_qty 13.757 = position_qty. At live $2.933 main card = +$0.80 (+2.01%) = modal TOTAL = MAIN = Entry(+$0.29)+C1(+$0.5); old drifted-avg showed −$0.22 (false, suppressed the sell). _bot_tick → base ARMED (peak set) at live above pure trigger $2.9111; old drifted trigger $2.9856 would never arm. Screenshot confirmed modal TOTAL=MAIN=+$0.78, "Average (All) $2.8752" = pure, "Sells@ $2.9111" consistent. Test data removed.
+
+
 ## 2026-12-08 — FIX (root): TRUE P&L via ledger replay — kills the false-profit/double-count bug
 - Report (user, production, deployed but STILL broken, ZEC): main card showed PROFIT (+$1.9) while the SBM modal / reality showed LOSS (-$1.67). Also base cards duplicated the sub-bins (Entry $807.50 = C4 $807.50, C1 $778.42 = C5 $778.42).
 - ROOT CAUSE: the earlier true_held_cost used _held_from_detail(reconstruct + holding subs). When the reconstructed base fills coincide with active sub-positions (recycled bots, 38 buys/27 sells), that summation DOUBLE-COUNTS → true_held_qty ≈ 2×position_qty → the 3% reconcile guard rejected it → main card fell back to the drifted stored avg_price → false profit persisted even after deploy.
