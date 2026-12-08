@@ -1,4 +1,12 @@
-## 2026-12-08 — BUGFIX (money-critical): sub-bin no longer sells below profit floor (was cutting in loss)
+## 2026-12-08 — BUGFIX (money-critical): ALL sub + base sell paths now have a profit floor
+- Follow-up to the sub-bin scalp fix. User suspected recycled sub-bins cut in loss / TP shrinking. Deep audit of EVERY sell path:
+  - CONFIRMED: recycle (rebuy, server.py ~4017) does NOT modify tp_pct — TP stays 1.25% every cycle; sp_tp recomputed from the new (lower) entry. TP never shrinks.
+  - FIX 2 — sub CEILING-CROSS (~line 3920): previously closed a holding sub at market whenever price>=ceiling with NO profit check. If the sub was rebought very close to its ceiling, the ceiling-close booked a near-breakeven LOSS after fees. Added fee floor: only close a HOLDING sub at ceiling if price >= entry×1.003 (covers ~0.2% fee); else keep holding until it clears the floor. Flat subs still retire at ceiling.
+  - FIX 3 — BASE/whole TP (~line 4080): had the same fast gap-down bug as the scalp — `price > base_avg` let it sell the base at near-breakeven if price gapped past the pullback trigger. Added base profit floor = base_avg×(1+(tp%−callback%)); below floor → hold & wait.
+- VERIFIED (demo engine): T1 recycle sell +1.3%, tp% still 1.25; T2 ceiling rebought-close (entry 101.9/ceiling 102) → HOLD at 102.0 (loss avoided), CLOSE at 102.3 +0.39%; T3 base gap-down 100.30 → HOLD, recovery 101.10 → base SELL +1.1%. Backend 200. Harness removed.
+- Net: NO sell path (sub scalp, sub ceiling-cross, or base TP) can book a loss now. Deploy required for live.
+
+
 - Report (user, live): despite 1.25% TP + 0.25% callback, some sub-bin SELLs booked a LOSS (ZEC -$0.05/-0.11%, ETH -$0.11/-0.21%), especially after a sub recycled 1-2-3 times.
 - ROOT CAUSE (server.py sub-bin trailing scalp, ~line 3952): sell condition was `price <= pull and price > sp_entry`. After arming at entry×(1+tp%), if price GAPPED DOWN fast in one ~10s tick (more than the callback, down to just above entry), `price <= pull` stayed true and it SOLD at the current gapped price (e.g. +0.3%) → after ~0.2% exchange fee = net LOSS. The 0.25% callback is measured from peak, but execution used the current (crashed) price with no profit floor.
 - FIX: added PROFIT FLOOR = sp_entry × (1 + max(tp% − callback%, 0)/100) (e.g. 1.25−0.25 = +1.0% min). `want_sell = price <= pull AND price >= profit_floor`. If price gaps below the floor, the sub does NOT sell — it HOLDS (peak retained) and waits for price to climb back into the profit zone. Guarantees every scalp books ≥ (tp−callback)% gross, comfortably above fees → a sub-bin is never cut in loss. Ceiling-cross path unchanged (ceiling > entry ⇒ always profitable).

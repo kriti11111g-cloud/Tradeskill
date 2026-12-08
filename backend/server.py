@@ -3916,8 +3916,13 @@ async def _bot_tick(bot: dict):
             # (no ceiling field) fall back to their stored tp_price (= prev average).
             sp_ceiling = float(sp.get("ceiling") or sp.get("tp_price") or 0)
 
-            # 1) CEILING reached → end this unit's cycle, lock profit
-            if sp_ceiling > 0 and price >= sp_ceiling:
+            # 1) CEILING reached → end this unit's cycle, lock profit.
+            #    A holding sub is CLOSED at the ceiling only if it is still PROFITABLE
+            #    after fees (if it was rebought very close to the ceiling, closing at
+            #    the ceiling would book a near-breakeven LOSS) — otherwise keep holding
+            #    and let it ride up until it clears the fee floor. Flat subs always retire.
+            _ceil_floor = sp_entry * (1 + 0.30 / 100.0)  # cover ~0.2% round-trip fee + margin
+            if sp_ceiling > 0 and price >= sp_ceiling and (sp_state != "holding" or sp_qty <= 0 or price >= _ceil_floor):
                 if sp_state == "holding" and sp_qty > 0 and position_qty > 0 and can_sell:
                     try:
                         await _execute_trade(user_id=user_id, symbol=symbol, side="SELL",
@@ -4077,7 +4082,11 @@ async def _bot_tick(bot: dict):
             peak = price
         if peak > 0:
             pullback_trigger = peak * (1 - tp_callback / 100.0)
-            if price <= pullback_trigger and price > base_avg and can_sell:
+            # PROFIT FLOOR for the base too — never sell the base below its intended
+            # profit (base_avg + (tp% − callback%)), even if a fast tick gaps the price
+            # down past the pullback trigger. Below the floor → keep holding & wait.
+            base_floor = base_avg * (1 + max(tp_ratio - tp_callback, 0.0) / 100.0)
+            if price <= pullback_trigger and price >= base_floor and can_sell:
                 try:
                     round_num = mc_count + 1
                     # Sell ONLY the base quantity, booked against the base average.
