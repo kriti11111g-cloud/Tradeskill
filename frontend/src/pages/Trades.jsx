@@ -516,11 +516,16 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
         </div>
 
         {lv.trailing && lv.trail_sell_price > 0 && (
-          <div className="mt-2 rounded-lg px-2 py-1.5 flex items-center gap-1.5 text-[9.5px] font-semibold leading-snug" style={{ background: "rgba(16,185,129,0.09)", border: "1px solid rgba(16,185,129,0.3)" }} data-testid={`sbm-trailing-${lv.level}`}>
-            <TrendingUp size={12} className="shrink-0" style={{ color: "var(--good)" }} />
-            <span style={{ color: "var(--text-mute)" }}>
-              Riding peak <span className="font-black" style={{ color: "var(--ink)" }}>{fmtPrice(lv.peak)}</span> ↑ — sells on a {fmtNum(data?.whole_take_profit_callback || 0, 2)}% dip, ≈ <span className="font-black tabular-nums" style={{ color: "var(--good)" }}>{fmtPrice(lv.trail_sell_price)}</span>
-            </span>
+          <div className="mt-2 rounded-lg px-2.5 py-2 flex items-start gap-1.5 leading-snug" style={{ background: "rgba(16,185,129,0.1)", border: "1px solid rgba(16,185,129,0.35)" }} data-testid={`sbm-trailing-${lv.level}`}>
+            <TrendingUp size={13} className="shrink-0 mt-0.5" style={{ color: "var(--good)" }} />
+            <div className="min-w-0">
+              <div className="text-[10px] font-black" style={{ color: "var(--good)" }}>
+                Smart trigger ON — target hit ✓ · about to sell
+              </div>
+              <div className="text-[9.5px] font-semibold" style={{ color: "var(--text-mute)" }}>
+                Riding peak <span className="font-black" style={{ color: "var(--ink)" }}>{fmtPrice(lv.peak)}</span> ↑ — sells on a <span className="font-black" style={{ color: "var(--bad)" }}>{fmtNum(data?.whole_take_profit_callback || 0, 2)}% red pullback</span>, ≈ <span className="font-black tabular-nums" style={{ color: "var(--good)" }}>{fmtPrice(lv.trail_sell_price)}</span>
+              </div>
+            </div>
           </div>
         )}
         {lv.block_reason && (
