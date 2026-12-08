@@ -4144,16 +4144,20 @@ async def _bot_tick(bot: dict):
     _sub_qty = sum(float(sp.get("qty", 0) or 0) for sp in _hold_subs)
     _sub_cost = sum(float(sp.get("qty", 0) or 0) * float(sp.get("buy_price", 0) or 0) for sp in _hold_subs)
     base_qty = position_qty - _sub_qty
-    # Base cost basis derived from the TRUE blended pool (average-cost replay, = Binance),
-    # minus the held sub-bins' cost. This keeps the base TP trigger and the displayed P&L
-    # in sync with what Binance will actually realise on a sell — no base/sub drift. Falls
-    # back to the stored avg only if the replay can't reconcile with the held qty.
+    # Base SELL trigger uses the PURE base-lot average (Entry..C{start-1} at their OWN
+    # fill cost) — INDEPENDENT of the sub-bins. Sub-bin buys/sells must NOT move the base
+    # average (otherwise the base could be forced to sell in loss). So the base books its
+    # own +TP% regardless of what the sub-bins are doing. Falls back to the stored avg only
+    # if the base fills don't reconcile with the held base qty.
     base_cost = position_qty * avg_price - _sub_cost
-    if base_qty > 1e-9 and position_qty > 0:
+    if base_qty > 1e-9:
         try:
-            _thq, _thc = await _true_held_from_txns(user_id, symbol)
-            if _thq > 0 and _thc > 0 and abs(_thq - position_qty) / position_qty < 0.05:
-                base_cost = max(_thc - _sub_cost, 0.0)
+            _sub_start = int(bot.get("sub_position_start") or SUB_POSITION_START)
+            _bfills = await _reconstruct_initial_fills(user_id, symbol, _sub_start)
+            _rb_cost = sum(f["price"] * f["qty"] for f in _bfills if f.get("price") and f.get("qty"))
+            _rb_qty = sum(f["qty"] for f in _bfills if f.get("price") and f.get("qty"))
+            if _rb_cost > 0 and _rb_qty > 0 and abs(_rb_qty - base_qty) / base_qty < 0.05:
+                base_cost = _rb_cost
         except Exception:
             pass
     base_avg = (base_cost / base_qty) if base_qty > 1e-9 else 0.0
