@@ -4093,7 +4093,22 @@ async def _bot_tick(bot: dict):
     _sub_qty = sum(float(sp.get("qty", 0) or 0) for sp in _hold_subs)
     _sub_cost = sum(float(sp.get("qty", 0) or 0) * float(sp.get("buy_price", 0) or 0) for sp in _hold_subs)
     base_qty = position_qty - _sub_qty
+    # Base cost basis: use the REAL executed base fills (Entry..C{start-1}), NOT
+    # position_qty×avg_price. The stored avg_price can drift HIGH after sub-bin
+    # sells/recycles — that pushes the TP trigger too high and makes the bot MISS a
+    # legitimate +TP% base sell (and under-reports the booked profit). Falls back to
+    # the stored avg only when the real fills don't reconcile with the held base qty.
     base_cost = position_qty * avg_price - _sub_cost
+    if base_qty > 1e-9:
+        try:
+            _sub_start = int(bot.get("sub_position_start") or SUB_POSITION_START)
+            _bfills = await _reconstruct_initial_fills(user_id, symbol, _sub_start)
+            _rb_cost = sum(f["price"] * f["qty"] for f in _bfills if f.get("price") and f.get("qty"))
+            _rb_qty = sum(f["qty"] for f in _bfills if f.get("price") and f.get("qty"))
+            if _rb_cost > 0 and _rb_qty > 0 and abs(_rb_qty - base_qty) / base_qty < 0.03:
+                base_cost = _rb_cost
+        except Exception:
+            pass
     base_avg = (base_cost / base_qty) if base_qty > 1e-9 else 0.0
     if base_qty > 1e-9 and base_avg > 0:
         tp_trigger = base_avg * (1 + tp_ratio / 100.0)
