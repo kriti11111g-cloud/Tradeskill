@@ -1931,6 +1931,21 @@ async def list_bots(user: dict = Depends(get_current_user)):
         # (realized + unrealized), unlike Floating P&L which is unrealized only.
         r["net_invested"] = round(lt.get("buy_amount", 0.0) - lt.get("sell_amount", 0.0), 4)
         r["realized_profit"] = lt.get("cumulative_profit", 0.0)
+        # TRUE held cost basis from the REAL executed fills (base fills + holding subs),
+        # so the main card's Total Portfolio P&L = the SUM of the per-call cards and does
+        # NOT drift with the engine's blended avg_price. Only for bots that hold coins
+        # (cheap: a couple of running bots), else skip the reconstruction query.
+        if float(r.get("position_qty", 0) or 0) > 0:
+            try:
+                _ss = int(r.get("sub_position_start") or SUB_POSITION_START)
+                _fills = await _reconstruct_initial_fills(user["id"], r["symbol"], _ss)
+                _detail = _sub_position_breakdown(r, current_price=0, initial_fills=_fills)
+                _hq, _hc = _held_from_detail(_detail)
+                if _hq > 0:
+                    r["true_held_qty"] = _hq
+                    r["true_held_cost"] = _hc
+            except Exception:
+                pass
     return rows
 
 

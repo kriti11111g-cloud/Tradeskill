@@ -293,10 +293,17 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
   const _subQty = _subFilled.reduce((s, l) => s + l.qty, 0);
   const _subCost = _subFilled.reduce((s, l) => s + l.qty * l.entry_price, 0);
   const baseQty = Math.max(0, qty - _subQty);
-  const baseCost = qty * avg - _subCost;
-  const baseAvg = baseQty > 1e-9 ? baseCost / baseQty : 0;
-  const initReconQty = initialLevels.filter((l) => l.filled && l.qty > 0 && l.entry_price > 0).reduce((s, l) => s + l.qty, 0);
-  const basePortion = hasPos ? baseQty * curPx - baseCost : 0;
+  // EXACT cost basis from the REAL reconstructed base fills (own entry × qty). The
+  // engine's blended avg_price can drift after sub-bin sells/recycles, which made the
+  // header (qty×avg) disagree with the SUM of the per-call cards. Using the real fills
+  // makes Total Portfolio P&L == exactly the sum of the cards below. Falls back to the
+  // engine avg only when the reconstructed fills don't reconcile with the held qty.
+  const realInitCost = initFilled.reduce((s, l) => s + l.entry_price * l.qty, 0);
+  const realInitPnl = initFilled.reduce((s, l) => s + (curPx - l.entry_price) * l.qty, 0);
+  const initReconOk = realInitCost > 0 && (baseQty <= 1e-9 || Math.abs(initQty - baseQty) / baseQty < 0.03);
+  const baseCost = initReconOk ? realInitCost : Math.max(0, qty * avg - _subCost);
+  const baseAvg = baseQty > 1e-9 ? baseCost / baseQty : (initAvg || 0);
+  const basePortion = !hasPos ? 0 : (initReconOk ? realInitPnl : baseQty * curPx - baseCost);
   // Sub-bins combined floating P&L (each at its OWN entry) + the TOTAL PORTFOLIO view
   // = base calls P&L + all sub-bins P&L, so the user sees the full combined position.
   const subPnlTotal = _subFilled.reduce((s, l) => s + (curPx - l.entry_price) * l.qty, 0);
@@ -667,11 +674,15 @@ function BotRow({ bot, onDone }) {
   const avg = bot.avg_price || 0;
   const hasPos = qty > 0 && avg > 0;
   // MAIN CARD P&L = TOTAL PORTFOLIO P&L (base calls + ALL sub-bins combined).
-  // This equals the engine's full blended position: qty × (live − avg cost).
-  // (= basePortion + every sub-bin's own P&L — they cancel to this exact figure.)
-  // The base-only vs sub-bins split is still shown separately inside the SBM modal.
-  const floating = hasPos ? qty * live - qty * avg : 0;
-  const floatPct = avg > 0 ? ((live - avg) / avg) * 100 : 0;
+  // Prefer the TRUE held cost basis (sum of the real executed fills, from backend) so
+  // this equals exactly the sum of the per-call cards in the SBM modal and does NOT
+  // drift with the engine's blended avg_price. Falls back to qty×(live−avg) when the
+  // true cost isn't available or doesn't reconcile with the held qty.
+  const trueQty = bot.true_held_qty || 0;
+  const trueCost = bot.true_held_cost || 0;
+  const useTrue = hasPos && trueQty > 0 && Math.abs(trueQty - qty) / qty < 0.03;
+  const floating = !hasPos ? 0 : (useTrue ? trueQty * live - trueCost : qty * live - qty * avg);
+  const floatPct = !hasPos ? 0 : (useTrue ? (trueCost > 0 ? (floating / trueCost) * 100 : 0) : (avg > 0 ? ((live - avg) / avg) * 100 : 0));
   const negative = floating < 0;
   const round = bot.cycles_completed || 0; // eslint-disable-line no-unused-vars
   const mode = bot.trade_mode || "cycle";
