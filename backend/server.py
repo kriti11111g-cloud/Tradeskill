@@ -3976,6 +3976,21 @@ async def _bot_tick(bot: dict):
     if sub_positions:
         _sub_tps = bot.get("sub_position_tps") or []
         _mc0, _nb0, _trough0 = mc_count, next_buy, trough  # snapshot main-ladder state
+        # Guard reference: a sub-bin must NEVER (re)buy at or above the BASE average
+        # (Entry..C{start-1}). Sub entries must stay strictly BELOW the base so the ladder
+        # keeps decreasing — high re-buys above the base average are what caused losses.
+        _base_ref_avg = 0.0
+        try:
+            _ss_ref = int(bot.get("sub_position_start") or SUB_POSITION_START)
+            _bf_ref = await _reconstruct_initial_fills(user_id, symbol, _ss_ref)
+            _bc = sum(f["price"] * f["qty"] for f in _bf_ref if f.get("price") and f.get("qty"))
+            _bq = sum(f["qty"] for f in _bf_ref if f.get("price") and f.get("qty"))
+            if _bc > 0 and _bq > 0:
+                _base_ref_avg = _bc / _bq
+        except Exception:
+            _base_ref_avg = 0.0
+        if _base_ref_avg <= 0:
+            _base_ref_avg = float(avg_price or 0)
         remaining = []
         changed = False
         acted = False
@@ -4091,7 +4106,11 @@ async def _bot_tick(bot: dict):
                 if new_low != r_low:
                     sp["reentry_low"] = new_low; r_low = new_low; changed = True
                 rebound = r_low * (1 + dca_callback / 100.0)
-                if r_low > 0 and price >= rebound and (sp_ceiling <= 0 or price < sp_ceiling):
+                # STRICT sub-bin rule: re-buy only on a green bounce, BELOW its ceiling
+                # (the call above), AND strictly BELOW the base average — a sub-bin is
+                # NEVER allowed to buy at/above the base average or in increasing order.
+                _below_base = (_base_ref_avg <= 0) or (price < _base_ref_avg)
+                if r_low > 0 and price >= rebound and (sp_ceiling <= 0 or price < sp_ceiling) and _below_base:
                     # Re-buy uses the CURRENT config amount (first_buy × this call's
                     # multiplier), NOT the amount stored when the sub was first opened.
                     # So if the user lowered first-buy / margin $ (e.g. 50 → 20) while
