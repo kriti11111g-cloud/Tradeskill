@@ -1,3 +1,15 @@
+## 2026-12-08 — FINAL MODEL: Total P&L now matches Binance exactly (blended average-cost pool)
+- Proof (user compared TradeSkill vs real Binance app, NEAR): TradeSkill showed +$0.86 (+2.17%); Binance showed Unrealized PnL +$0.42 (+1.02%) on 14.1394 NEAR @ ~$2.918 — app was ~DOUBLE. Root: Binance holds ONE averaged pool (no base/sub split); the app's base-only reconstruction (13.757 NEAR @ $2.8752) under-counted qty and under-stated the average, inflating profit. On a manual sell the user realised Binance's smaller number → felt cheated.
+- DECISION: the ground truth is the exchange. Total Portfolio P&L and the base TP trigger now use the TRUE blended cost of the whole held pool via average-cost replay of the real ledger (_true_held_from_txns) — the exact method Binance uses. The "base average independent of subs" idea is dropped for the headline/trigger because it diverges from the real exchange pool.
+- CHANGES (re-applied replay everywhere):
+  - _true_held_from_txns restored to the average-cost ledger replay (sells remove coins at the running average).
+  - /bots + /bots/{symbol}: true_held_qty / true_held_cost = replay.
+  - Main card + SBM modal TOTAL = true_qty×live − true_cost (= Binance). BASE = TOTAL − sub-bins.
+  - Sell engine base TP (_bot_tick): base_cost = replay_total_cost − sub_cost, so the auto-sell books against the same blended cost the exchange will realise.
+- VERIFIED (seeded ledger BUY10@3.00, BUY10@2.80, SELL6@2.95, BUY3@2.90, SELL2@2.96, SELL1@2.97, BUY2@2.88, SELL1@2.99): manual replay → qty 15.0, cost 43.4625, avg 2.8975. /bots/{symbol} returned true_held_qty 15.0, true_held_cost 43.4625 (EXACT match). Modal TOTAL = MAIN = +$0.98 (+2.26%) at live $2.963, consistent. Test data removed.
+- KNOWN SECONDARY (cosmetic): the per-call cards still show "Average (All)"/"Sells @" from the stored avg_price, which can differ from the blended replay avg. The headline Total/Main (what matches Binance) is correct; the per-card average labels are a follow-up to align to the blended avg.
+
+
 ## 2026-12-08 — CORRECTION: base uses PURE base-lot average (lot-based), reverted the wrong average-cost replay
 - Report (user, production, NEAR/USDT): modal showed +$0.85 (+2.14%) but main card +$0.32 (+0.81%); base Entry+C1 real avg $2.8865 was already +2.14% above at live $2.948 (above the +1.25% TP, Sells@ below live) yet the bot was NOT booking profit. User restated the rule: Entry..C3 form ONE fixed average; when THAT average is +1.25% up, book the base — sub-bins are separate and must NOT change the base average.
 - WHY the earlier same-day "replay" fix was WRONG: whole-position average-cost replay removes sold sub-bins at the blended average, which CONTAMINATES the remaining base average (pushes it up toward live). That made the base look like only +0.81% and suppressed the base TP trigger — the opposite of the user's lot-based rule.

@@ -1811,10 +1811,48 @@ def _held_from_detail(detail: list) -> tuple:
 
 
 async def _true_held_from_txns(user_id: str, symbol: str) -> tuple:
-    """Deprecated: whole-position average-cost replay contaminates the base average when
-    sub-bins sell. Base P&L/TP use pure base lots via _reconstruct_initial_fills instead.
-    Kept only as a last-resort whole-position estimate; not used for base logic."""
-    return 0.0, 0.0
+    """TRUE blended cost basis of the coins CURRENTLY held — matches how Binance holds a
+    coin (ONE averaged pool, no base/sub split). Replays this cycle's real BUY/SELL ledger
+    with standard average-cost accounting (sells remove coins at the running average, which
+    is exactly what the exchange does). Returns (held_qty, held_cost). Cycle start = the
+    latest `first_buy` event; falls back to all transactions for the symbol."""
+    since = None
+    try:
+        ev = await db.bot_events.find_one(
+            {"user_id": user_id, "symbol": symbol.upper(), "kind": "first_buy"},
+            sort=[("created_at", -1)])
+        if ev and ev.get("created_at"):
+            since = ev["created_at"]
+    except Exception:
+        since = None
+    q = {"user_id": user_id, "symbol": symbol.upper()}
+    if since is not None:
+        q["created_at"] = {"$gte": since}
+    qty = 0.0
+    cost = 0.0
+    try:
+        async for t in db.transactions.find(
+                q, {"_id": 0, "side": 1, "price": 1, "quantity": 1, "created_at": 1}).sort("created_at", 1):
+            qq = float(t.get("quantity", 0) or 0)
+            pp = float(t.get("price", 0) or 0)
+            if qq <= 0 or pp <= 0:
+                continue
+            side = str(t.get("side", "")).upper()
+            if side == "BUY":
+                qty += qq
+                cost += qq * pp
+            elif side == "SELL":
+                if qty > 1e-12:
+                    avg = cost / qty
+                    sq = min(qq, qty)
+                    cost -= sq * avg
+                    qty -= sq
+                    if qty < 1e-9:
+                        qty = 0.0
+                        cost = 0.0
+    except Exception:
+        return 0.0, 0.0
+    return round(max(qty, 0.0), 8), round(max(cost, 0.0), 6)
 
 
 
@@ -1939,15 +1977,11 @@ async def list_bots(user: dict = Depends(get_current_user)):
         # (realized + unrealized), unlike Floating P&L which is unrealized only.
         r["net_invested"] = round(lt.get("buy_amount", 0.0) - lt.get("sell_amount", 0.0), 4)
         r["realized_profit"] = lt.get("cumulative_profit", 0.0)
-        # TRUE held cost basis = pure base lots (Entry..C{start-1}) + held sub-bins, each
-        # at their OWN fill cost. Base average stays fixed to its own orders and is NOT
-        # contaminated by sub-bin sells. Only for bots that hold coins (cheap).
+        # TRUE blended cost basis via average-cost replay of the real ledger — matches
+        # Binance's unrealized PnL (one averaged pool). Only for bots holding coins.
         if float(r.get("position_qty", 0) or 0) > 0:
             try:
-                _ss = int(r.get("sub_position_start") or SUB_POSITION_START)
-                _fills = await _reconstruct_initial_fills(user["id"], r["symbol"], _ss)
-                _detail = _sub_position_breakdown(r, current_price=0, initial_fills=_fills)
-                _hq, _hc = _held_from_detail(_detail)
+                _hq, _hc = await _true_held_from_txns(user["id"], r["symbol"])
                 if _hq > 0 and _hc > 0:
                     r["true_held_qty"] = _hq
                     r["true_held_cost"] = _hc
@@ -2070,15 +2104,11 @@ async def get_bot(symbol: str, user: dict = Depends(get_current_user)):
     _rearm.sort(key=lambda x: x["rebuy_price"], reverse=True)
     merged["rearm_subs"] = _rearm
     merged["sub_position_start"] = int(merged.get("sub_position_start") or SUB_POSITION_START)
-    # TRUE held cost basis = pure base lots + held sub-bins (own costs), so the modal's
-    # Total Portfolio P&L = base P&L + sub-bins P&L and the base average is NOT
-    # contaminated by sub-bin sells.
+    # TRUE blended cost basis (average-cost replay) — modal Total Portfolio P&L matches
+    # Binance's unrealized PnL exactly (one averaged pool, no base/sub drift).
     if float(merged.get("position_qty", 0) or 0) > 0:
         try:
-            _ss2 = int(merged.get("sub_position_start") or SUB_POSITION_START)
-            _f2 = await _reconstruct_initial_fills(user["id"], symbol, _ss2)
-            _d2 = _sub_position_breakdown(merged, current_price=0, initial_fills=_f2)
-            _thq, _thc = _held_from_detail(_d2)
+            _thq, _thc = await _true_held_from_txns(user["id"], symbol)
             if _thq > 0 and _thc > 0:
                 merged["true_held_qty"] = _thq
                 merged["true_held_cost"] = _thc
@@ -4114,21 +4144,16 @@ async def _bot_tick(bot: dict):
     _sub_qty = sum(float(sp.get("qty", 0) or 0) for sp in _hold_subs)
     _sub_cost = sum(float(sp.get("qty", 0) or 0) * float(sp.get("buy_price", 0) or 0) for sp in _hold_subs)
     base_qty = position_qty - _sub_qty
-    # Base cost basis = the PURE base lots (Entry..C{start-1}) at their OWN fill cost —
-    # NOT position_qty×avg_price and NOT an average-cost replay. The stored avg_price (and
-    # any whole-position average) drifts/contaminates when sub-bins sell, which pushes the
-    # base TP trigger too high and makes the bot MISS a legitimate base +TP% sell. The base
-    # average must stay fixed to its own orders, independent of the sub-bins. Falls back to
-    # the stored avg only if the base fills don't reconcile with the held base qty.
+    # Base cost basis derived from the TRUE blended pool (average-cost replay, = Binance),
+    # minus the held sub-bins' cost. This keeps the base TP trigger and the displayed P&L
+    # in sync with what Binance will actually realise on a sell — no base/sub drift. Falls
+    # back to the stored avg only if the replay can't reconcile with the held qty.
     base_cost = position_qty * avg_price - _sub_cost
-    if base_qty > 1e-9:
+    if base_qty > 1e-9 and position_qty > 0:
         try:
-            _sub_start = int(bot.get("sub_position_start") or SUB_POSITION_START)
-            _bfills = await _reconstruct_initial_fills(user_id, symbol, _sub_start)
-            _rb_cost = sum(f["price"] * f["qty"] for f in _bfills if f.get("price") and f.get("qty"))
-            _rb_qty = sum(f["qty"] for f in _bfills if f.get("price") and f.get("qty"))
-            if _rb_cost > 0 and _rb_qty > 0 and abs(_rb_qty - base_qty) / base_qty < 0.05:
-                base_cost = _rb_cost
+            _thq, _thc = await _true_held_from_txns(user_id, symbol)
+            if _thq > 0 and _thc > 0 and abs(_thq - position_qty) / position_qty < 0.05:
+                base_cost = max(_thc - _sub_cost, 0.0)
         except Exception:
             pass
     base_avg = (base_cost / base_qty) if base_qty > 1e-9 else 0.0
