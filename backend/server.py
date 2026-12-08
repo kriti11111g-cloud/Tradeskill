@@ -3949,7 +3949,15 @@ async def _bot_tick(bot: dict):
                     sp["peak"] = price; sp_peak = price; changed = True  # ride up
                 if sp_peak > 0:
                     pull = sp_peak * (1 - tp_callback / 100.0)
-                    want_sell = price <= pull and price > sp_entry
+                    # PROFIT FLOOR — never sell below the intended scalp profit, even
+                    # if a fast drop gaps the price down. Floor = entry + (tp% − callback%)
+                    # (e.g. 1.25% − 0.25% = +1.0% min). If the tick price has already
+                    # fallen BELOW this floor, DON'T sell at a near-breakeven/loss —
+                    # keep HOLDING and wait for the price to climb back into the profit
+                    # zone. Guarantees every scalp books ≥ (tp−callback)% gross, well
+                    # above exchange fees → a sub-bin is NEVER cut in loss.
+                    profit_floor = sp_entry * (1 + max(sp_pct - tp_callback, 0.0) / 100.0)
+                    want_sell = price <= pull and price >= profit_floor
                     if want_sell and position_qty > 0 and can_sell:
                         try:
                             await _execute_trade(user_id=user_id, symbol=symbol, side="SELL",

@@ -1,4 +1,11 @@
-## 2026-12-07 — Trade History expanded card: line-by-line detail rows with dividers
+## 2026-12-08 — BUGFIX (money-critical): sub-bin no longer sells below profit floor (was cutting in loss)
+- Report (user, live): despite 1.25% TP + 0.25% callback, some sub-bin SELLs booked a LOSS (ZEC -$0.05/-0.11%, ETH -$0.11/-0.21%), especially after a sub recycled 1-2-3 times.
+- ROOT CAUSE (server.py sub-bin trailing scalp, ~line 3952): sell condition was `price <= pull and price > sp_entry`. After arming at entry×(1+tp%), if price GAPPED DOWN fast in one ~10s tick (more than the callback, down to just above entry), `price <= pull` stayed true and it SOLD at the current gapped price (e.g. +0.3%) → after ~0.2% exchange fee = net LOSS. The 0.25% callback is measured from peak, but execution used the current (crashed) price with no profit floor.
+- FIX: added PROFIT FLOOR = sp_entry × (1 + max(tp% − callback%, 0)/100) (e.g. 1.25−0.25 = +1.0% min). `want_sell = price <= pull AND price >= profit_floor`. If price gaps below the floor, the sub does NOT sell — it HOLDS (peak retained) and waits for price to climb back into the profit zone. Guarantees every scalp books ≥ (tp−callback)% gross, comfortably above fees → a sub-bin is never cut in loss. Ceiling-cross path unchanged (ceiling > entry ⇒ always profitable).
+- VERIFIED (demo engine _bot_tick, controlled ticks): BUG scenario entry=100/arm=101.25/floor=101.0 — gap-down to 100.30 then 100.10 → HOLD (no sell); recovery to 101.02 → SELL +1.02%. NORMAL: peak 101.60, pullback 101.30 → SELL +1.3%. Backend healthy (200). Harness removed.
+- DEPLOY required for user's live server.
+
+
 - Request (mockup): expanded tx details — har detail apni line par icon + label (left) : value, neeche 1px #E5E7EB divider, equal spacing, Profit green, white bg + blue theme. Collapsed card & logic unchanged.
 - FIX (Transactions.jsx): KV component redesigned — accepts icon (lucide) + boldLabel; row = icon(primary/blue) + label(44% w) + ":" + value(flex-1, mono semibold), py-2.5, border-b #E5E7EB with last:border-b-0. Detail container bg → white. Icons: Date=CalendarDays, Order=FileText(+Copy/Check), Filled=Coins, Deal=Layers, AvgBuy=BarChart3(green), Profit=TrendingUp(green/red), Mode=Settings(bold label), Source=Bot(bold label).
 - VERIFIED (preview screenshot, SELL expanded): all 8 rows line-by-line with icons + grey dividers, green Avg Buy & Profit, bold Mode/Source, copy on Order Number. Compiled clean. Collapsed card/border/logic untouched.
