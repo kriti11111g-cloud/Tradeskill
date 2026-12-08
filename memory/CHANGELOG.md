@@ -1,3 +1,15 @@
+## 2026-12-08 — FIX (root): TRUE P&L via ledger replay — kills the false-profit/double-count bug
+- Report (user, production, deployed but STILL broken, ZEC): main card showed PROFIT (+$1.9) while the SBM modal / reality showed LOSS (-$1.67). Also base cards duplicated the sub-bins (Entry $807.50 = C4 $807.50, C1 $778.42 = C5 $778.42).
+- ROOT CAUSE: the earlier true_held_cost used _held_from_detail(reconstruct + holding subs). When the reconstructed base fills coincide with active sub-positions (recycled bots, 38 buys/27 sells), that summation DOUBLE-COUNTS → true_held_qty ≈ 2×position_qty → the 3% reconcile guard rejected it → main card fell back to the drifted stored avg_price → false profit persisted even after deploy.
+- FIX: new _true_held_from_txns(user, symbol) — replays this cycle's real BUY/SELL ledger (since the latest first_buy event) with standard average-cost accounting. Unambiguous, reconciles to position_qty, can NEVER double-count. Wired into:
+  - /bots list and /bots/{symbol}: true_held_qty / true_held_cost.
+  - Main card (Trades.jsx): floating = true_qty×live − true_cost when reconciled (<5%).
+  - SBM modal: TOTAL = true_qty×curPx − true_cost; Sub-Bins = sum of real sub cards; BASE = TOTAL − Sub-Bins (so base/sub/total are always consistent and never double-counted).
+  - Sell engine base TP (_bot_tick): base_cost = true_whole_cost − sub_cost (replay-based) instead of the reconstruct-based value, so the actual sell trigger matches the modal display.
+- VERIFIED (seeded ZEC: 7-buy ledger, true_avg $778.27, stored avg drifted to $760): /bots → true_held_qty 0.446 = position_qty, true_held_cost 347.11. At live $769.76 main card = -$3.79 (TRUE loss) vs old engine-avg +$4.35 (false profit). Modal: TOTAL -$4.13 = BASE -$1.4 + SUB-BINS -$2.73 (consistent). Screenshot confirmed. Test data removed.
+- KNOWN REMAINING (cosmetic): base reconstruction cards can still visually duplicate a sub-bin's price (Entry card vs C4 card), but the headline P&L numbers (total/base/subs) are now correct and reconciled because base is derived as total−subs, not summed from the duplicated cards.
+
+
 ## 2026-12-08 — FIX (money-critical): base TP SELL now triggers off the REAL average, not the drifted engine avg
 - Report (user, production ZEC): base average had clearly crossed +1.25% (live $770 was ABOVE "Sells @ $765.29", which is real_avg×1.0125) yet the bot did NOT sell, and the main card showed only +$0.27 while the cards summed to +$0.74. User: "rule to Entry..C3 average +1.25% par sell hai — trigger aa jana chahiye, par nahi ho raha, main card kami dikha raha hai."
 - ROOT CAUSE (server.py _bot_tick base TP, ~line 4096): base_cost = position_qty×avg_price − _sub_cost used the STORED avg_price. After sub-bin sells/recycles that avg drifts HIGH (e.g. $764.84 vs real $755.86), so base_avg and tp_trigger are too high (trigger $774 instead of $765) → the bot waits for a price that the real average already passed → MISSES the legitimate +TP% sell, and books/【reports less profit.

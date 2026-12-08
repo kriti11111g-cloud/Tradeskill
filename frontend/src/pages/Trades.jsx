@@ -304,11 +304,19 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
   const baseCost = initReconOk ? realInitCost : Math.max(0, qty * avg - _subCost);
   const baseAvg = baseQty > 1e-9 ? baseCost / baseQty : (initAvg || 0);
   const basePortion = !hasPos ? 0 : (initReconOk ? realInitPnl : baseQty * curPx - baseCost);
-  // Sub-bins combined floating P&L (each at its OWN entry) + the TOTAL PORTFOLIO view
-  // = base calls P&L + all sub-bins P&L, so the user sees the full combined position.
+  // Sub-bins combined floating P&L (each at its OWN entry).
   const subPnlTotal = _subFilled.reduce((s, l) => s + (curPx - l.entry_price) * l.qty, 0);
-  const totalPortfolioPnl = basePortion + subPnlTotal;
-  const totalPortfolioCost = baseCost + _subCost;
+  // TOTAL PORTFOLIO P&L — prefer the TRUE held cost basis (average-cost replay of the
+  // real ledger, from backend): robust, never double-counts base+subs. Base calls P&L
+  // is then derived as TOTAL − sub-bins (sub-bins are the real tracked positions). Falls
+  // back to the per-card sum only when the true cost isn't available / doesn't reconcile.
+  const _trueQty = data?.true_held_qty || 0;
+  const _trueCost = data?.true_held_cost || 0;
+  const _useTrue = hasPos && _trueQty > 0 && _trueCost > 0 && qty > 0 && Math.abs(_trueQty - qty) / qty < 0.05;
+  const totalPortfolioPnl = _useTrue ? (_trueQty * curPx - _trueCost) : (basePortion + subPnlTotal);
+  const totalPortfolioCost = _useTrue ? _trueCost : (baseCost + _subCost);
+  const basePortionShown = _useTrue ? (totalPortfolioPnl - subPnlTotal) : basePortion;
+  const baseCostShown = _useTrue ? Math.max(0, _trueCost - _subCost) : baseCost;
   const totalPortfolioPct = totalPortfolioCost > 0 ? (totalPortfolioPnl / totalPortfolioCost) * 100 : 0;
   const wtp = data?.whole_take_profit_ratio || 0;
   const initSell = initAvg > 0 ? initAvg * (1 + wtp / 100) : 0;
@@ -605,12 +613,12 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
                 profit does NOT blend into this number. Matches the main card exactly. */}
             {hasPos && baseQty > 1e-9 && (
               <div className="mt-2 rounded-xl px-3.5 py-2.5 flex items-center justify-between"
-                style={{ background: basePortion < 0 ? "rgba(239,68,68,0.08)" : "rgba(16,185,129,0.08)",
-                         border: `1px solid ${basePortion < 0 ? "rgba(239,68,68,0.35)" : "rgba(16,185,129,0.35)"}` }}>
+                style={{ background: basePortionShown < 0 ? "rgba(239,68,68,0.08)" : "rgba(16,185,129,0.08)",
+                         border: `1px solid ${basePortionShown < 0 ? "rgba(239,68,68,0.35)" : "rgba(16,185,129,0.35)"}` }}>
                 <div className="text-[11px] font-black uppercase tracking-wide" style={{ color: "var(--text-mute)" }}>Main Position P&amp;L · base calls</div>
-                <div className="text-[18px] font-black tabular-nums" style={{ color: basePortion < 0 ? "var(--bad)" : "var(--good)" }} data-testid="sbm-total-pnl">
-                  {basePortion < 0 ? "-" : "+"}${fmtNum(Math.abs(basePortion), 2)}
-                  {baseCost > 0 && <span className="text-[11px] font-bold"> ({(basePortion / baseCost) * 100 >= 0 ? "+" : ""}{fmtNum((basePortion / baseCost) * 100, 2)}%)</span>}
+                <div className="text-[18px] font-black tabular-nums" style={{ color: basePortionShown < 0 ? "var(--bad)" : "var(--good)" }} data-testid="sbm-total-pnl">
+                  {basePortionShown < 0 ? "-" : "+"}${fmtNum(Math.abs(basePortionShown), 2)}
+                  {baseCostShown > 0 && <span className="text-[11px] font-bold"> ({(basePortionShown / baseCostShown) * 100 >= 0 ? "+" : ""}{fmtNum((basePortionShown / baseCostShown) * 100, 2)}%)</span>}
                 </div>
               </div>
             )}
