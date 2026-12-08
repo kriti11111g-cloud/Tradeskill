@@ -1,4 +1,11 @@
-## 2026-12-08 — BUGFIX (money-critical): ALL sub + base sell paths now have a profit floor
+## 2026-12-08 — BUGFIX (money-critical): SELL accounting drift — card showed FALSE profit while really in loss
+- Report (user video, ZEC live): main card / "Total Portfolio P&L" = +$0.32 (profit) but SBM breakdown Main Position -$2.48 + Sub-Bins -$3.23 = -$5.71 (loss). Header and true held-position sum disagreed; user feared base could TP-sell at a real loss.
+- ROOT CAUSE (_execute_trade SELL, server.py ~3725): on a sell it kept avg_price CONSTANT and set remaining_amt = remaining_qty × blended_avg. So when a CHEAP sub-bin sold, it was removed at the blended avg (not its own low cost) → the pricey base's implied avg got understated → engine avg drifted DOWN → main card showed false profit while real held coins were in loss; base_avg (derived from drifted avg) could also TP-trigger at a real loss.
+- FIX: on SELL, remove the sold lot at its OWN cost basis: remaining_amt = position_amount − qty×_cb (_cb = sub entry, or blended avg for base/whole sell); avg_price = remaining_amt/remaining_qty. Now position_amount/avg always reflect the TRUE cost of coins still held → main card Total Portfolio P&L matches the held-lots breakdown and Binance; base TP uses the true base cost.
+- VERIFIED (demo): Entry 0.1@100 + sub 0.1@90 (qty0.2/amt19/avg95). Sub sells @91 → remaining qty0.1/amt$10/avg$100 (was avg stuck $95). At live $96 → Total P&L = -$0.40 (true loss); old buggy avg=95 showed +$0.10 false profit. Backend 200.
+- CAVEAT: fixes go-forward accounting. EXISTING production bots already have drifted stored avg/position_amount from past sub sells — they will NOT self-correct instantly; a one-time transaction-replay recompute per bot is needed to fix already-open positions (offered to user, needs their live data; not yet built).
+
+
 - Follow-up to the sub-bin scalp fix. User suspected recycled sub-bins cut in loss / TP shrinking. Deep audit of EVERY sell path:
   - CONFIRMED: recycle (rebuy, server.py ~4017) does NOT modify tp_pct — TP stays 1.25% every cycle; sp_tp recomputed from the new (lower) entry. TP never shrinks.
   - FIX 2 — sub CEILING-CROSS (~line 3920): previously closed a holding sub at market whenever price>=ceiling with NO profit check. If the sub was rebought very close to its ceiling, the ceiling-close booked a near-breakeven LOSS after fees. Added fee floor: only close a HOLDING sub at ceiling if price >= entry×1.003 (covers ~0.2% fee); else keep holding until it clears the floor. Flat subs still retire at ceiling.

@@ -3723,13 +3723,21 @@ async def _execute_trade(*, user_id, symbol, side, usdt_amount=None, quantity=No
         cost = qty * _cb
         profit = proceeds - cost
         remaining_qty = bot.get("position_qty", 0.0) - qty
-        remaining_amt = remaining_qty * (avg if avg > 0 else _cb)
+        # Remove the sold lot at its OWN cost basis (_cb = sub-bin entry, or the blended
+        # avg for a base/whole sell) so the REMAINING position keeps the TRUE cost of the
+        # coins still held, and avg_price is recomputed from it. Previously remaining_amt
+        # was recomputed as remaining_qty × blended_avg (avg kept constant) — so when a
+        # CHEAP sub-bin sold, the pricey base's avg got understated → the card showed a
+        # FALSE profit while the real held position was in LOSS, and the base could even
+        # TP-sell at a real loss. Now avg always reflects the coins actually held.
+        remaining_amt = max(0.0, bot.get("position_amount", 0.0) - qty * _cb)
+        new_sell_avg = (remaining_amt / remaining_qty) if remaining_qty > 1e-12 else 0.0
         new_wallet = wallet + proceeds
-        reset = remaining_qty == 0
+        reset = remaining_qty <= 1e-12
         update_set = {
-            "position_qty": remaining_qty,
-            "position_amount": remaining_amt,
-            "avg_price": avg if remaining_qty > 0 else 0.0,
+            "position_qty": remaining_qty if not reset else 0.0,
+            "position_amount": remaining_amt if not reset else 0.0,
+            "avg_price": new_sell_avg if not reset else 0.0,
         }
         if reset:
             update_set.update({
