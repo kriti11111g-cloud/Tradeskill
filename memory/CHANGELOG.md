@@ -1,3 +1,8 @@
+## 2026-12-09 — VERIFY + FIX: "Times to buy" multiplier (per-call buy amount)
+- Rule confirmed: each call's buy amount = first_buy_amount × that call's own multiplier ("Times to buy"). first_buy $10; C1 2x=$20, C2 3x=$30, C3 4x=$40, C4 1x=$10, C5 1x=$10.
+- VERIFIED actual execution (seeded first_buy $10, config 2x/3x/4x/1x/1x): real buys were Entry $10, C1 $20, C2 $30, C3 $40, C4 $10, C5 $10 — all correct (engine `_bot_tick`: amount = first_buy × rule["multiplier"]).
+- FIX (`_compute_dca_ladder`, the UI ladder projection): it used an EXPONENTIAL formula `first_buy × multiplier^(i+1)` which showed wrong upcoming amounts (e.g. C2 $90, C3 $640) that did not match the engine. Changed to linear per-call `first_buy × multiplier` to match actual execution. Verified projection now returns C1 $20, C2 $30, C3 $40, C4 $10, C5 $10 (cumulative $30/$60/$100/$110/$120).
+
 ## 2026-12-09 — FEATURE: show Sponsor (upline) UID on Profile card
 - Request: below "Country" on the profile card, show the upline's UID (e.g. "Sponsor: TSK100043").
 - Backend (`/auth/me`): now also returns `sponsor_uid` and `sponsor_name` by looking up the user's `referred_by` → that user's `uid`/`name`. Returns null when the user has no sponsor (root/admin).

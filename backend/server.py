@@ -1619,11 +1619,10 @@ def _compute_dca_ladder(bot: dict, current_price: float = 0.0) -> list:
         drop = float(r.get("drop", 2.0) or 2.0)
         mult = float(r.get("multiplier", 2.0) or 2.0)
         trigger = last_price * (1 - drop / 100.0)
-        # Amount for this safety order
-        if open_pos_double:
-            amount = first_buy * (mult ** (i + 1))
-        else:
-            amount = first_buy
+        # Amount for this safety order — MUST match the engine exactly (see _bot_tick):
+        # first_buy × this call's own multiplier (linear per-call), NOT an exponential
+        # compounding. e.g. first_buy $10 with multipliers 2,3,4,1,1 -> $20,$30,$40,$10,$10.
+        amount = first_buy * mult
         cum += amount
         ladder.append({
             "level": i + 1,
