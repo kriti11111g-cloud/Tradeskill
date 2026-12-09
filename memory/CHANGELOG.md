@@ -1,3 +1,10 @@
+## 2026-12-09 — FIX: sub-bin recycle must wait for the FULL configured drop% below its ceiling
+- User rule: however many times a sub (e.g. C4) books profit (2x, 5x, …), it must NOT re-buy until price has fallen the FULL configured drop% BELOW the call directly above it (for C4 that is C3 × (1−drop%)). Just being "below C3" is not enough.
+- GAP FOUND: the flat→re-buy recycle only required a green bounce + price < ceiling + below deepest base fill. A tiny dip just under the ceiling could recycle the sub far too high, breaking the ladder spacing.
+- FIX (server.py `_bot_tick` flat branch): added `_dropped_enough` — the trough `reentry_low` must reach `ceiling × (1 − drop%)` (drop from this sub's own margin rule, `_get_margin_rule(bot, sp_call-1)`) before a re-buy can fire. Added to the re-buy condition.
+- VERIFIED (seeded C4 flat with cycles=5, ceiling/C3=2.9036, drop 2% → level 2.8455): price dip ~1% below C3 (2.8746)+bounce → NO re-buy (stays flat); dip ~2.5% below C3 (2.8310)+bounce → re-buys @ 2.8423 (≤ level, below C3). Test data removed; admin wallet_usdt restored.
+
+
 ## 2026-12-09 — FIX: first sub-bin (C4) could buy/recycle ABOVE C3 (ceiling was base-average)
 - Report (user screenshot, ETH/USDT prod): C4 Sub-Beam entry $1,472.90 was HIGHER than C3, and C4 re-bought after price rose above C3. "C4 ne C3 se mahenga buy kar liya, rate C3 se upar gaya to kyun buy kiya." (Also asked about the "2x" badge.)
 - ROOT CAUSE: at new-sub creation the FIRST sub's ceiling was set to `prev_avg` = the BASE AVERAGE (Entry..C{start-1}), which sits ABOVE the deepest base fill C{start-1}. So C4's band became [C4 .. base_avg] instead of [C4 .. C3], letting C4 recycle/re-buy ABOVE C3 — breaking the strictly-decreasing ladder. (Deeper subs C5+ were already correct: ceiling = previous sub's entry.)

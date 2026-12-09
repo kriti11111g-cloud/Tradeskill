@@ -4131,7 +4131,16 @@ async def _bot_tick(bot: dict):
                 # stored ceiling was wrongly set to the base AVERAGE (which sits above C{start-1}).
                 _ceil_cap = _base_ref_deepest if _base_ref_deepest > 0 else _base_ref_avg
                 _below_base = (_ceil_cap <= 0) or (price < _ceil_cap)
-                if r_low > 0 and price >= rebound and (sp_ceiling <= 0 or price < sp_ceiling) and _below_base:
+                # DEPTH rule: however many times this sub has already booked profit, it may
+                # NOT re-buy until the price has fallen the FULL configured drop% BELOW its
+                # ceiling (the call directly above). i.e. the trough must reach
+                # ceiling × (1 − drop%). Without this a sub could recycle just under the
+                # ceiling (a tiny dip) instead of a full drop — breaking the ladder spacing.
+                _sub_drop = _get_margin_rule(bot, max(sp_call - 1, 0))["drop"]
+                _rebuy_level = sp_ceiling * (1 - _sub_drop / 100.0) if sp_ceiling > 0 else 0.0
+                _dropped_enough = (_rebuy_level <= 0) or (r_low <= _rebuy_level)
+                if (r_low > 0 and price >= rebound and (sp_ceiling <= 0 or price < sp_ceiling)
+                        and _below_base and _dropped_enough):
                     # Re-buy uses the CURRENT config amount (first_buy × this call's
                     # multiplier), NOT the amount stored when the sub was first opened.
                     # So if the user lowered first-buy / margin $ (e.g. 50 → 20) while
