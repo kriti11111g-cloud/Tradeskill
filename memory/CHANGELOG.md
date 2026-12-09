@@ -1,3 +1,13 @@
+## 2026-12-09 — FIX: first sub-bin (C4) could buy/recycle ABOVE C3 (ceiling was base-average)
+- Report (user screenshot, ETH/USDT prod): C4 Sub-Beam entry $1,472.90 was HIGHER than C3, and C4 re-bought after price rose above C3. "C4 ne C3 se mahenga buy kar liya, rate C3 se upar gaya to kyun buy kiya." (Also asked about the "2x" badge.)
+- ROOT CAUSE: at new-sub creation the FIRST sub's ceiling was set to `prev_avg` = the BASE AVERAGE (Entry..C{start-1}), which sits ABOVE the deepest base fill C{start-1}. So C4's band became [C4 .. base_avg] instead of [C4 .. C3], letting C4 recycle/re-buy ABOVE C3 — breaking the strictly-decreasing ladder. (Deeper subs C5+ were already correct: ceiling = previous sub's entry.)
+- FIX (server.py):
+  1. First-sub ceiling now = DEEPEST base fill (C{start-1}'s entry) via `_reconstruct_initial_fills(...).min(price)`, not the base average.
+  2. Recycle re-buy guard now caps on `_base_ref_deepest` (deepest base fill) instead of `_base_ref_avg` — no sub may EVER re-buy at/above C{start-1}'s entry. This also repairs LEGACY subs whose stored ceiling is the old base-average.
+- "2x" badge is CORRECT: it is the configured call multiplier; verified C4 amount = $50 = first_buy $25 × 2.
+- VERIFIED (seeded Entry..C4, 1%/1%/1%/2%, mult 2x): C4 ceiling = C3 entry 2.9036 (base avg was 2.9405); re-buy at 2.9221 (above C3) BLOCKED (sub retires); re-buy at 2.8295 (below C3, in band) ALLOWED; C4 amount $50. Test data removed. Backend-only; applies to existing bots on next tick once deployed.
+
+
 ## 2026-12-09 — FIX: base card duplicated the C4 sub-bin (Entry fill dropped by timestamp race)
 - Report (user screenshot, NEAR): base card [C3] showed Order Entry $2.9230 / 8.492 NEAR and the C4 Sub-Beam card showed the SAME $2.9230 / 8.492 NEAR. User: "C4 ko C3 se 2% neeche hona chahiye, same price galat hai."
 - DIAGNOSIS (reproduced in preview): the RAW trades were CORRECT and strictly decreasing (Entry 2.9782 > C1 2.9531 > C2 2.9283 > C3 2.9036 > C4 2.8501) — C4 IS 2% below C3. The bug was in `_reconstruct_initial_fills`: the `first_buy` EVENT is logged a few ms AFTER the entry BUY transaction, so the strict `created_at >= event` cutoff DROPPED the real Entry fill and slid the first-`sbm_start` window forward onto C4. Sorted DESC, C4 (2.8501) landed at base index 3 ("C3"), duplicating the C4 sub-bin card.

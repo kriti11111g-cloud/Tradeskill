@@ -3994,6 +3994,7 @@ async def _bot_tick(bot: dict):
         # (Entry..C{start-1}). Sub entries must stay strictly BELOW the base so the ladder
         # keeps decreasing — high re-buys above the base average are what caused losses.
         _base_ref_avg = 0.0
+        _base_ref_deepest = 0.0
         try:
             _ss_ref = int(bot.get("sub_position_start") or SUB_POSITION_START)
             _bf_ref = await _reconstruct_initial_fills(user_id, symbol, _ss_ref)
@@ -4001,6 +4002,9 @@ async def _bot_tick(bot: dict):
             _bq = sum(f["qty"] for f in _bf_ref if f.get("price") and f.get("qty"))
             if _bc > 0 and _bq > 0:
                 _base_ref_avg = _bc / _bq
+            _bp = [f["price"] for f in _bf_ref if f.get("price")]
+            if _bp:
+                _base_ref_deepest = min(_bp)   # deepest base fill = C{start-1} entry
         except Exception:
             _base_ref_avg = 0.0
         if _base_ref_avg <= 0:
@@ -4121,9 +4125,12 @@ async def _bot_tick(bot: dict):
                     sp["reentry_low"] = new_low; r_low = new_low; changed = True
                 rebound = r_low * (1 + dca_callback / 100.0)
                 # STRICT sub-bin rule: re-buy only on a green bounce, BELOW its ceiling
-                # (the call above), AND strictly BELOW the base average — a sub-bin is
-                # NEVER allowed to buy at/above the base average or in increasing order.
-                _below_base = (_base_ref_avg <= 0) or (price < _base_ref_avg)
+                # (the call directly above), AND strictly BELOW the DEEPEST base fill
+                # (C{start-1}'s entry) — no sub-bin may EVER buy at/above the call above it
+                # or in increasing order. The deepest-base cap also repairs legacy subs whose
+                # stored ceiling was wrongly set to the base AVERAGE (which sits above C{start-1}).
+                _ceil_cap = _base_ref_deepest if _base_ref_deepest > 0 else _base_ref_avg
+                _below_base = (_ceil_cap <= 0) or (price < _ceil_cap)
                 if r_low > 0 and price >= rebound and (sp_ceiling <= 0 or price < sp_ceiling) and _below_base:
                     # Re-buy uses the CURRENT config amount (first_buy × this call's
                     # multiplier), NOT the amount stored when the sub was first opened.
@@ -4296,9 +4303,24 @@ async def _bot_tick(bot: dict):
                         # the previous sub's entry, or (for the first sub) the previous average.
                         _prev_subs = bot.get("sub_positions") or []
                         if _prev_subs:
+                            # ceiling = the sub directly ABOVE this one (its entry)
                             ceiling = float(_prev_subs[-1].get("entry0") or _prev_subs[-1].get("buy_price") or prev_avg)
                         else:
+                            # FIRST sub (C4): ceiling must be the DEEPEST BASE fill
+                            # (C{start-1}'s entry), NOT the base average. The base average
+                            # sits ABOVE C{start-1}, so using it let the first sub
+                            # recycle/re-buy ABOVE the call directly above it — breaking the
+                            # strictly-decreasing ladder (the bug: C4 re-bought higher than C3).
                             ceiling = prev_avg
+                            try:
+                                _bf0 = await _reconstruct_initial_fills(
+                                    user_id, symbol,
+                                    int(bot.get("sub_position_start") or SUB_POSITION_START))
+                                _bp0 = [f["price"] for f in _bf0 if f.get("price")]
+                                if _bp0:
+                                    ceiling = min(_bp0)
+                            except Exception:
+                                pass
                         sub = {
                             "id": str(uuid.uuid4()), "call": call_num,
                             "qty": float(txn.get("quantity", 0)),
