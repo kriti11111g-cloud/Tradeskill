@@ -1798,6 +1798,20 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
     return out
 
 
+def _cycle_cutoff(ev_created_at: str, seconds: int = 5) -> str:
+    """The `first_buy` EVENT is logged a few ms AFTER the entry BUY transaction, so a
+    strict `created_at >= event` cutoff silently DROPS the real Entry fill and slides
+    the base-fill window forward onto C4 — which then duplicates the C4 sub-bin (both
+    show the same price). Shift the cutoff back a few seconds: always safely inside THIS
+    cycle (a new cycle only starts minutes after the previous one fully sold), so the
+    Entry fill is included and the base window is Entry..C{start-1} exactly."""
+    try:
+        return iso(datetime.fromisoformat(ev_created_at) - timedelta(seconds=seconds))
+    except Exception:
+        return ev_created_at
+
+
+
 def _held_from_detail(detail: list) -> tuple:
     """Real held qty & cost summed across all FILLED cards (base fills + holding subs)."""
     hq = 0.0
@@ -1822,7 +1836,7 @@ async def _true_held_from_txns(user_id: str, symbol: str) -> tuple:
             {"user_id": user_id, "symbol": symbol.upper(), "kind": "first_buy"},
             sort=[("created_at", -1)])
         if ev and ev.get("created_at"):
-            since = ev["created_at"]
+            since = _cycle_cutoff(ev["created_at"])
     except Exception:
         since = None
     q = {"user_id": user_id, "symbol": symbol.upper()}
@@ -1869,7 +1883,7 @@ async def _reconstruct_initial_fills(user_id: str, symbol: str, sbm_start: int) 
         if ev and ev.get("created_at"):
             buys = await db.transactions.find(
                 {"user_id": user_id, "symbol": symbol.upper(), "side": "BUY",
-                 "created_at": {"$gte": ev["created_at"]}},
+                 "created_at": {"$gte": _cycle_cutoff(ev["created_at"])}},
                 {"_id": 0, "price": 1, "amount": 1, "quantity": 1, "created_at": 1}).sort("created_at", 1).to_list(sbm_start)
             fills = sorted(
                 [{"price": float(b.get("price", 0) or 0),

@@ -1,3 +1,11 @@
+## 2026-12-09 — FIX: base card duplicated the C4 sub-bin (Entry fill dropped by timestamp race)
+- Report (user screenshot, NEAR): base card [C3] showed Order Entry $2.9230 / 8.492 NEAR and the C4 Sub-Beam card showed the SAME $2.9230 / 8.492 NEAR. User: "C4 ko C3 se 2% neeche hona chahiye, same price galat hai."
+- DIAGNOSIS (reproduced in preview): the RAW trades were CORRECT and strictly decreasing (Entry 2.9782 > C1 2.9531 > C2 2.9283 > C3 2.9036 > C4 2.8501) — C4 IS 2% below C3. The bug was in `_reconstruct_initial_fills`: the `first_buy` EVENT is logged a few ms AFTER the entry BUY transaction, so the strict `created_at >= event` cutoff DROPPED the real Entry fill and slid the first-`sbm_start` window forward onto C4. Sorted DESC, C4 (2.8501) landed at base index 3 ("C3"), duplicating the C4 sub-bin card.
+- Same boundary bug also affected `_true_held_from_txns`: it excluded the Entry buy, understating true_held_cost by one order (e.g. $100 instead of $125) — a real contributor to the app-vs-Binance P&L mismatch.
+- FIX: added `_cycle_cutoff()` which shifts the cycle cutoff back 5s (always safely inside this cycle; cycles are minutes apart). Applied in both `_reconstruct_initial_fills` and `_true_held_from_txns`.
+- VERIFIED (seeded: Entry..C4 at 1%/1%/1%/2%): base now = Entry 2.9782, C1 2.9531, C2 2.9283, C3 2.9036; C4 sub = 2.8501 → DIFFERENT. true_held_qty=42.78 (all 5 buys), true_held_cost=$125 (all 5). Test data removed. Backend-only; recomputes live from transactions so EXISTING bots are fixed on next fetch once deployed.
+
+
 ## 2026-12-08 — FIX (loss cause): sub-bins can no longer re-buy AT/ABOVE the base average
 - Report (user video, ZEC): C4 entry $733.28 and C5 $740.99 were HIGHER than C3 ($718.69) and higher than the base average ($729.57) — sub-bins buying in INCREASING order / above the base, which the user identified as the real loss cause. Strict directive: every sub-bin (C4+) must only buy on the configured drop, entries strictly decreasing, and NEVER at/above the base average.
 - ROOT CAUSE: the sub recycle re-buy (_bot_tick) only required price < ceiling (the call directly above). For a shallow sub whose band sits just under the base, the green-bounce re-buy could execute ABOVE the base average, creating a high-cost lot that then struggles / books at a loss.
