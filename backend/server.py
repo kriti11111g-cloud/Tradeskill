@@ -695,6 +695,15 @@ async def logout(response: Response):
 
 @api.get("/auth/me")
 async def me(user: dict = Depends(get_current_user)):
+    # attach the sponsor (upline) UID so the profile can show who referred this user
+    ref_id = user.get("referred_by")
+    if ref_id:
+        sp = await db.users.find_one({"id": ref_id}, {"_id": 0, "uid": 1, "name": 1})
+        user["sponsor_uid"] = (sp or {}).get("uid")
+        user["sponsor_name"] = (sp or {}).get("name")
+    else:
+        user["sponsor_uid"] = None
+        user["sponsor_name"] = None
     return user
 
 

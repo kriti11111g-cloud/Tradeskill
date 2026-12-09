@@ -1,4 +1,8 @@
-## 2026-12-09 — FIX: sub-bin recycle must wait for the FULL configured drop% below its ceiling
+## 2026-12-09 — FEATURE: show Sponsor (upline) UID on Profile card
+- Request: below "Country" on the profile card, show the upline's UID (e.g. "Sponsor: TSK100043").
+- Backend (`/auth/me`): now also returns `sponsor_uid` and `sponsor_name` by looking up the user's `referred_by` → that user's `uid`/`name`. Returns null when the user has no sponsor (root/admin).
+- Frontend (`Profile.jsx`): added a "Sponsor: <uid>" row directly below the Country row, shown only when `sponsor_uid` exists (data-testid `profile-sponsor-uid`).
+- VERIFIED end-to-end (mlm.newbie login → /auth/me → sponsor_uid=TSK100043) and on-screen: profile card shows "Sponsor: TSK100043" under "Country: India".
 - User rule: however many times a sub (e.g. C4) books profit (2x, 5x, …), it must NOT re-buy until price has fallen the FULL configured drop% BELOW the call directly above it (for C4 that is C3 × (1−drop%)). Just being "below C3" is not enough.
 - GAP FOUND: the flat→re-buy recycle only required a green bounce + price < ceiling + below deepest base fill. A tiny dip just under the ceiling could recycle the sub far too high, breaking the ladder spacing.
 - FIX (server.py `_bot_tick` flat branch): added `_dropped_enough` — the trough `reentry_low` must reach `ceiling × (1 − drop%)` (drop from this sub's own margin rule, `_get_margin_rule(bot, sp_call-1)`) before a re-buy can fire. Added to the re-buy condition.

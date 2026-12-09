@@ -196,6 +196,12 @@ export default function Profile() {
                   <MapPin size={15} className="shrink-0 opacity-90" />
                   <span>🇮🇳 Country: {user?.country || "India"}</span>
                 </div>
+                {user?.sponsor_uid && (
+                  <div className="flex items-center gap-2 text-white/95 text-[13px]" data-testid="profile-sponsor-row">
+                    <UserIcon size={15} className="shrink-0 opacity-90" />
+                    <span>Sponsor: <b data-testid="profile-sponsor-uid">{user.sponsor_uid}</b></span>
+                  </div>
+                )}
               </div>
             </div>
           </div>
