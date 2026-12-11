@@ -4032,11 +4032,15 @@ async def _bot_tick(bot: dict):
             sp_ceiling = float(sp.get("ceiling") or sp.get("tp_price") or 0)
 
             # 1) CEILING reached → end this unit's cycle, lock profit.
-            #    A holding sub is CLOSED at the ceiling only if it is still PROFITABLE
-            #    after fees (if it was rebought very close to the ceiling, closing at
-            #    the ceiling would book a near-breakeven LOSS) — otherwise keep holding
-            #    and let it ride up until it clears the fee floor. Flat subs always retire.
-            _ceil_floor = sp_entry * (1 + 0.30 / 100.0)  # cover ~0.2% round-trip fee + margin
+            #    A holding sub is CLOSED at the ceiling ONLY if it has reached its REAL
+            #    take-profit floor (entry + (tp% − callback%), e.g. +1.0%) — the SAME
+            #    floor the trailing scalp uses. If the band above it is smaller than the
+            #    TP (e.g. a legacy sub that was rebought too close to the call above),
+            #    closing at the ceiling would book a near-breakeven/tiny profit — so we
+            #    DON'T sell: keep holding and let it ride up until it clears the real
+            #    profit floor. This guarantees every sub books its full intended profit
+            #    and is NEVER dumped at ~0% like the +0.07% bug. Flat subs always retire.
+            _ceil_floor = sp_entry * (1 + max(sp_pct - tp_callback, 0.0) / 100.0)
             if sp_ceiling > 0 and price >= sp_ceiling and (sp_state != "holding" or sp_qty <= 0 or price >= _ceil_floor):
                 if sp_state == "holding" and sp_qty > 0 and position_qty > 0 and can_sell:
                     try:
