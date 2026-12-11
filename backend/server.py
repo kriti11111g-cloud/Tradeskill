@@ -4139,15 +4139,31 @@ async def _bot_tick(bot: dict):
                 # stored ceiling was wrongly set to the base AVERAGE (which sits above C{start-1}).
                 _ceil_cap = _base_ref_deepest if _base_ref_deepest > 0 else _base_ref_avg
                 _below_base = (_ceil_cap <= 0) or (price < _ceil_cap)
+                # Upper-call entry = the position DIRECTLY ABOVE this sub (call sp_call-1).
+                # Computed LIVE from the current ladder every tick so a stale/legacy
+                # `ceiling` (that was wrongly stored as the base AVERAGE) can NEVER let a
+                # sub recycle too high. This is the authority for the re-buy rule:
+                # "price must fall the full drop% BELOW the upper call's ENTRY price".
+                _upper_entry = 0.0
+                for _o in sub_positions:
+                    if int(_o.get("call", 0) or 0) == sp_call - 1:
+                        _upper_entry = float(_o.get("entry0") or _o.get("buy_price") or 0)
+                        break
+                if _upper_entry <= 0:
+                    _upper_entry = sp_ceiling          # stored band top (fallback)
+                if _upper_entry <= 0:
+                    _upper_entry = _ceil_cap           # first sub (C{start}): upper = deepest base
                 # DEPTH rule: however many times this sub has already booked profit, it may
-                # NOT re-buy until the price has fallen the FULL configured drop% BELOW its
-                # ceiling (the call directly above). i.e. the trough must reach
-                # ceiling × (1 − drop%). Without this a sub could recycle just under the
-                # ceiling (a tiny dip) instead of a full drop — breaking the ladder spacing.
+                # NOT re-buy until the price has fallen the FULL configured drop% BELOW the
+                # upper call's entry — i.e. the trough must reach upper_entry × (1 − drop%).
+                # Without this a sub could recycle just under the upper call (a tiny dip)
+                # instead of a full drop — breaking the strictly-decreasing ladder spacing.
                 _sub_drop = _get_margin_rule(bot, max(sp_call - 1, 0))["drop"]
-                _rebuy_level = sp_ceiling * (1 - _sub_drop / 100.0) if sp_ceiling > 0 else 0.0
+                _rebuy_level = _upper_entry * (1 - _sub_drop / 100.0) if _upper_entry > 0 else 0.0
                 _dropped_enough = (_rebuy_level <= 0) or (r_low <= _rebuy_level)
-                if (r_low > 0 and price >= rebound and (sp_ceiling <= 0 or price < sp_ceiling)
+                # Never re-buy at/above the upper call's entry (or the base) either.
+                _below_upper = (_upper_entry <= 0) or (price < _upper_entry)
+                if (r_low > 0 and price >= rebound and _below_upper
                         and _below_base and _dropped_enough):
                     # Re-buy uses the CURRENT config amount (first_buy × this call's
                     # multiplier), NOT the amount stored when the sub was first opened.
