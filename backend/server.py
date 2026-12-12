@@ -4007,11 +4007,10 @@ async def _bot_tick(bot: dict):
                         _bal = float(_hb.get("total", 0) or 0) - float(_hb.get("hold", 0) or 0)
                         break
                 _next_amt = first_buy * _get_margin_rule(bot, mc_count)["multiplier"]
-                # Clear as soon as balance covers the SMALLEST next move the bot could
-                # make (a sub re-buy / base unit is >= first_buy only when mult>=1, but
-                # mult can be <1), so use the smaller of the two.
-                _min_order = min(_next_amt, first_buy)
-                if _bal + 1e-6 >= _min_order:
+                # Clear only when balance covers the ACTUAL next order amount (same
+                # figure the DCA block below tries to buy). If it still can't fund the
+                # next order, the banner stays — and now shows the exact amount needed.
+                if _bal + 1e-6 >= _next_amt:
                     _clr = {}
                     if ("nsufficient" in _lte or "deposit" in _lte.lower()):
                         _clr["last_trade_error"] = ""; bot["last_trade_error"] = ""
@@ -4533,10 +4532,14 @@ async def _bot_tick(bot: dict):
                     )
                 except _TradeError as e:
                     logger.warning(f"bot {symbol}: DCA buy failed: {e.msg}")
-                    if e.status == 400 and "Insufficient" in e.msg:
+                    if e.status == 400 and "nsufficient" in e.msg:
+                        # Surface the DETAILED reason (exact amount needed vs available)
+                        # so the user knows precisely how much to deposit — not a vague
+                        # "please deposit". Use last_trade_error (non-stopping) and clear
+                        # any stale vague stop_reason.
                         await db.bots.update_one(
                             {"user_id": user_id, "symbol": symbol},
-                            {"$set": {"stop_reason": "Insufficient balance for DCA — please deposit or Close position."}},
+                            {"$set": {"last_trade_error": e.msg, "stop_reason": ""}},
                         )
 
 
