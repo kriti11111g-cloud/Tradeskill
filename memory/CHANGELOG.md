@@ -1,3 +1,13 @@
+## 2026-12-12 — RULE: never buy below the full configured amount (low-fund dust fix)
+- User decision: leave existing dust alone (he will manual-sell when it turns profitable). NO auto bundle/top-up.
+- Hard rule requested: a buy must ALWAYS be the full configured order amount. If balance < that amount (even $14 of a $15 order, or $1/$2/$3), the buy must NOT happen — show "insufficient balance" on the card immediately. Applies at whatever the user sets ($15 → never below $15; $20 → never below $20; $100 → never below $100). Problem only hit low-fund users; high-fund (C20) users were fine → confirms partial-buy-on-low-balance was the cause.
+- IMPLEMENTATION (server.py `_execute_hyperliquid_real` BUY guard, already covered all buy paths: first_buy, safety orders, sub re-buys — all route here):
+  - Pre-buy reads Hyperliquid spot USDC/USDT available (total − hold); if available < requested `amount` (= first_buy × that call's multiplier), it now ALSO writes `last_trade_error` to the bot doc BEFORE raising, so the "Insufficient balance — order NOT placed" message shows on the card for EVERY caller (not just first_buy). No partial/dust order is ever placed.
+  - Message: "Insufficient balance — this order needs $X, you have $Y. Order NOT placed (the bot never buys less than your set amount). Please deposit to continue." ("Insufficient" keyword still triggers first_buy's bot-stop logic.)
+- NOTE: the $15 minimum is the USER's config (first_buy amount in Trade Settings), not a hardcoded value — the guard enforces whatever full amount is configured.
+- STATUS: compiles + restarts clean. NOT live-tested against a real low-balance Hyperliquid order (can't reproduce in preview). Logic is a simple balance≥amount pre-check. Needs prod deploy + observation.
+
+
 ## 2026-12-12 — FIX: Hyperliquid orders splitting into "pieces" + dust (partial fills)
 - Report (user, prod tradeskill.in): a single configured order (e.g. $25) sometimes executes as several time-separated buys ($8+$7+$6…) summing to the amount; on Binance it fills in one shot. Also a $8.92 (<$10) "dust" lot formed that Hyperliquid refuses to sell (10 USDC min).
 - ROOT CAUSE (confirmed via HL docs): Hyperliquid has NO native market order. SDK `market_open()` sends an IOC limit order capped at mid*(1±slippage). Our cap was 0.02 (2%). On a thin book the full size can't fill inside 2% → the IOC TRUNCATES (partial fill) and discards the rest; the SDK does not retry. Result: short/"piece" orders and sub-$10 dust.

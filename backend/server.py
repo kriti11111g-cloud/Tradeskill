@@ -3523,7 +3523,13 @@ async def _execute_hyperliquid_real(user_id, symbol, side, usdt_amount, quantity
                         _avail = float(_b.get("total", 0) or 0) - float(_b.get("hold", 0) or 0)
                         break
                 if _avail + 1e-6 < amount:
-                    raise _TradeError(400, f"Insufficient balance for DCA — need ${amount:.2f}, have ${_avail:.2f}. Please deposit to continue.")
+                    _msg = (f"Insufficient balance — this order needs ${amount:.2f}, "
+                            f"you have ${_avail:.2f}. Order NOT placed (the bot never buys "
+                            f"less than your set amount). Please deposit to continue.")
+                    await db.bots.update_one(
+                        {"user_id": user_id, "symbol": symbol},
+                        {"$set": {"last_trade_error": _msg, "last_error_at": iso(now_utc())}})
+                    raise _TradeError(400, _msg)
             except _TradeError:
                 raise
             except Exception:
