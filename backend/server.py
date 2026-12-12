@@ -3992,7 +3992,10 @@ async def _bot_tick(bot: dict):
     # DCA trigger to fire (which is what left the scary "deposit or Close position"
     # message stuck on the card after a top-up).
     _lte = str(bot.get("last_trade_error", "") or "")
-    if ("nsufficient" in _lte or "deposit" in _lte.lower()) and \
+    _lsr = str(bot.get("stop_reason", "") or "")
+    _has_bal_err = any(("nsufficient" in _s or "deposit" in _s.lower())
+                       for _s in (_lte, _lsr))
+    if _has_bal_err and \
             await db.hyperliquid_keys.find_one({"user_id": user_id}, {"_id": 1}):
         try:
             _hi, _hx, _hm, _ha = await get_user_hyperliquid(user_id)
@@ -4009,10 +4012,14 @@ async def _bot_tick(bot: dict):
                 # mult can be <1), so use the smaller of the two.
                 _min_order = min(_next_amt, first_buy)
                 if _bal + 1e-6 >= _min_order:
-                    await db.bots.update_one(
-                        {"user_id": user_id, "symbol": symbol},
-                        {"$set": {"last_trade_error": ""}})
-                    bot["last_trade_error"] = ""
+                    _clr = {}
+                    if ("nsufficient" in _lte or "deposit" in _lte.lower()):
+                        _clr["last_trade_error"] = ""; bot["last_trade_error"] = ""
+                    if ("nsufficient" in _lsr or "deposit" in _lsr.lower()):
+                        _clr["stop_reason"] = ""; bot["stop_reason"] = ""
+                    if _clr:
+                        await db.bots.update_one(
+                            {"user_id": user_id, "symbol": symbol}, {"$set": _clr})
         except Exception:
             pass
     # SELF-HEAL position counter drift: on a REAL exchange, lot-size rounding on
