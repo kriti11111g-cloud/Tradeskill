@@ -1,3 +1,13 @@
+## 2026-12-12 — FEATURE: "Ready to buy" banner (buy-side mirror of the profit-lock banner)
+- Request (user): just like the sell side shows "target hit — about to sell on a 0.2% red pullback", the BUY side should show a banner when price hits the next call's drop% level: the bot must NOT buy instantly, it should display "ready to buy — waiting for the 0.2% green bounce", so the user knows the drop target was hit and a buy fires on the green signal.
+- Engine already behaves this way (trough tracking + recover_trigger = trough×(1+buy_in_callback%)); this was purely a missing DISPLAY surface. No engine change.
+- IMPLEMENTATION (Trades.jsx, display-only):
+  1. Main trade card: new blue banner (TrendingDown icon) shown when `dca_bottom_price > 0 && margin_call_count < margin_call_limit`. Reads raw fields from the /bots list (returns raw bot docs). Shows next call label (Entry/C{n}), the tracked low, and "buys ≈ low×(1+buy_in_callback%)". testid `bot-buy-armed-{symbol}`.
+  2. SBM modal: same banner after the Sub-Beans P&L row, driven by detail-endpoint `dca_armed` + `dca_recover_trigger_price`. testid `sbm-buy-armed`.
+  - Added `TrendingDown` to the lucide-react import.
+- STATUS: frontend compiles clean (source-map warnings only). Banner is conditional + fully guarded (won't render/crash when not armed). Needs prod deploy to see live; appears whenever a bot is tracking the trough waiting for the green bounce.
+
+
 ## 2026-12-12 — FIX: sub-bin (C4) never re-buys after all subs close (stale anchor)
 - Report (user, prod): ZEC bot, 0/17 active subs, live $730.13, base C3 entry $746.18 (price ~2.1% below C3, >configured 1.6% drop). No sub re-bought even though drop% was met and a ~0.2% green bounce was forming. User: after subs close in profit, C4 must re-buy off C3's entry − drop% + 0.2% green bounce.
 - ROOT CAUSE: `_dca_anchor_price(bot)` anchors the next safety/sub order on the DEEPEST HELD sub when subs exist, but when NO subs are held it falls back to `last_buy_price` → which is left pointing at a sub that already CLOSED (deeper than C3). So next_buy was computed far too low; price never reached that stale level → C4 never re-bought.
