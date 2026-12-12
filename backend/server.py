@@ -1662,7 +1662,6 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
     # Surfaced per-card so the NEXT call shows "Processing" + a ready-to-buy note.
     _trough = float(bot.get("dca_bottom_price", 0) or 0)
     _buy_cb = float(bot.get("buy_in_callback", 0.25) or 0.25)
-    _armed_next = _trough > 0 and mc_count < mc_limit
     _buy_trigger = round(_trough * (1 + _buy_cb / 100.0), 8) if _trough > 0 else 0
     _next_call = mc_count + 1   # engine's next call number (Entry=0, C1=1, ...)
     _is_hl = str(bot.get("exchange", "") or "") == "hyperliquid"
@@ -1670,6 +1669,18 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
     def drop_at(i):   # i = 1-indexed safety order -> margin_config[i-1] (raw %, not clamped)
         r = cfg[min(i - 1, len(cfg) - 1)]
         return max(float(r.get("drop", 0) or 0), 0.0)
+
+    # "Drop target hit" must be REAL: the trough has to have fallen the configured drop%
+    # BELOW the deepest currently-held position (anchor) — not a stale/shallow trough
+    # left over from the previous buy. Otherwise the "Processing" card would appear too
+    # early and even show a buy price ABOVE the deepest sub (ladder inversion).
+    _held_entries = [float(sp.get("buy_price") or sp.get("entry") or 0)
+                     for sp in (bot.get("sub_positions") or [])
+                     if float(sp.get("qty", 0) or 0) > 0]
+    _anchor = min([e for e in _held_entries if e > 0], default=0.0) or float(bot.get("last_buy_price", 0) or 0)
+    _drop_tgt = _anchor * (1 - drop_at(_next_call) / 100.0) if (_anchor > 0 and drop_at(_next_call) > 0) else 0.0
+    _armed_next = (_trough > 0 and mc_count < mc_limit
+                   and (_drop_tgt <= 0 or _trough <= _drop_tgt * 1.0005))
 
     def mult_at(i):
         r = cfg[min(i - 1, len(cfg) - 1)]

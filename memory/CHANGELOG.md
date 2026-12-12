@@ -1,3 +1,10 @@
+## 2026-12-13 — FIX: next-sub "Processing" card appeared too early with a wrong (inverted) buy price
+- Report (user, prod): C4 held @ $47,750, drop% = 1.7%. The C5 "Processing" card showed "Buys ≈ $47,760.19" — ABOVE C4 (ladder inversion) and appeared before price actually dropped 1.7%. User's rule: C5 card must open only when price falls 1.7% below C4 (≈ $46,938), then buy on the 0.2% green bounce.
+- ROOT CAUSE: `_armed_next` (drives the "Processing" card + armed_buy) was `trough > 0` only. A stale/shallow `dca_bottom_price` (≈0.18% below C4) made it fire early; buy_trigger = trough×(1+cb%) then landed above C4.
+- FIX (server.py `_sub_position_breakdown`): `_armed_next` now also requires the trough to have genuinely reached the drop target: `_trough <= _anchor × (1 − drop_at(next_call)%)` where `_anchor` = deepest currently-held sub entry (fallback last_buy_price). So the card only appears once price truly dropped the configured % below the deepest held position, and the shown buy price is always below it (no inversion).
+- STATUS: compiles + restarts clean. Needs prod deploy. Expected for the reported case: card opens near $46,938 trough, buys ≈ $47,032 after the 0.2% bounce.
+
+
 ## 2026-12-13 — FIX: NEAR (and other 'O'-bridged coins) wrongly rejected as "not listed on Hyperliquid spot"
 - Report (user): Hyperliquid app shows NEAR/USDC spot, but starting a NEAR bot errored "NEAR is not listed on Hyperliquid spot."
 - ROOT CAUSE: queried HL spotMeta — NEAR's spot token name is **ONEAR** (pair ONEAR/USDC @496), displayed as "NEAR". The resolver `_hl_candidate_names` only tried base + Unit-bridged "U"+base (e.g. USOL, UZEC) — it did NOT try the "O" bridge prefix, so ONEAR never matched → "not listed".
