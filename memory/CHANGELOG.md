@@ -1,3 +1,14 @@
+## 2026-12-12 — FIX: Hyperliquid orders splitting into "pieces" + dust (partial fills)
+- Report (user, prod tradeskill.in): a single configured order (e.g. $25) sometimes executes as several time-separated buys ($8+$7+$6…) summing to the amount; on Binance it fills in one shot. Also a $8.92 (<$10) "dust" lot formed that Hyperliquid refuses to sell (10 USDC min).
+- ROOT CAUSE (confirmed via HL docs): Hyperliquid has NO native market order. SDK `market_open()` sends an IOC limit order capped at mid*(1±slippage). Our cap was 0.02 (2%). On a thin book the full size can't fill inside 2% → the IOC TRUNCATES (partial fill) and discards the rest; the SDK does not retry. Result: short/"piece" orders and sub-$10 dust.
+- User decision (ask_human): all-or-nothing (don't leave pieces/dust); base's 4 DCA orders Entry+C1+C2+C3 are fine (averaging by design).
+- FIX (server.py `_execute_hyperliquid_real`):
+  1. New `HL_SLIPPAGE = float(os.environ.get("HL_SLIPPAGE","0.05"))` (5%, the SDK-recommended default). Both BUY and SELL `market_open` calls now use it so a single IOC crosses enough book levels to fill the WHOLE order in one shot. Engine still fills at BEST available price, not the cap → realized price unchanged in normal liquidity; only truncation is prevented.
+  2. Partial-fill watch: after a BUY, if filled notional < 90% of requested, log a clear WARNING (never silent).
+  - Combined with the existing pre-buy balance guard (never buy unless full amount is funded) and the <$10 min-order bump, this is best-effort all-or-nothing (HL has no native FOK).
+- STATUS: backend compiles + restarts clean; bot engine running. NOT live-tested against real Hyperliquid (would place real orders) — logic verified against SDK behavior. Needs prod deploy ("Save to GitHub") + live observation.
+
+
 ## 2026-12-09 — VERIFY + FIX: "Times to buy" multiplier (per-call buy amount)
 - Rule confirmed: each call's buy amount = first_buy_amount × that call's own multiplier ("Times to buy"). first_buy $10; C1 2x=$20, C2 3x=$30, C3 4x=$40, C4 1x=$10, C5 1x=$10.
 - VERIFIED actual execution (seeded first_buy $10, config 2x/3x/4x/1x/1x): real buys were Entry $10, C1 $20, C2 $30, C3 $40, C4 $10, C5 $10 — all correct (engine `_bot_tick`: amount = first_buy × rule["multiplier"]).

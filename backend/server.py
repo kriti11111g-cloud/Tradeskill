@@ -3360,6 +3360,13 @@ from eth_account import Account as _EthAccount
 _HL_URLS = {"real": _hl_const.MAINNET_API_URL, "testnet": _hl_const.TESTNET_API_URL}
 # Hyperliquid rejects any order whose notional value is below this (USDC).
 HL_MIN_ORDER_USDC = 10.0
+# Hyperliquid has NO native market order: market_open() sends an IOC limit order
+# capped at mid*(1±slippage). If the FULL size can't fill inside this band the order
+# truncates (partial fill) and discards the rest — creating "piece" orders & dust.
+# A wider cap lets a single IOC cross enough book levels to fill the WHOLE order in
+# one shot. The engine still fills at the BEST available price (not the cap), so in
+# normal liquidity the realized price is unchanged — only truncation is prevented.
+HL_SLIPPAGE = float(os.environ.get("HL_SLIPPAGE", "0.05"))
 # App symbol (BTCUSDT) -> Hyperliquid spot BASE token name (bridged/native). Quote is USDC.
 _HL_SPOT_BASE = {
     "BTCUSDT": "UBTC", "ETHUSDT": "UETH", "SOLUSDT": "USOL",
@@ -3533,7 +3540,7 @@ async def _execute_hyperliquid_real(user_id, symbol, side, usdt_amount, quantity
             if sz <= 0:
                 raise _TradeError(400, "Buy amount is below the Hyperliquid lot size")
             result = await run_in_threadpool(
-                exchange.market_open, coin, True, sz, None, 0.02)
+                exchange.market_open, coin, True, sz, None, HL_SLIPPAGE)
         else:
             qty = quantity or bot.get("position_qty", 0.0)
             if qty <= 0:
@@ -3553,7 +3560,7 @@ async def _execute_hyperliquid_real(user_id, symbol, side, usdt_amount, quantity
             if sz <= 0:
                 raise _TradeError(400, "No sellable balance on Hyperliquid")
             result = await run_in_threadpool(
-                exchange.market_open, coin, False, sz, None, 0.02)
+                exchange.market_open, coin, False, sz, None, HL_SLIPPAGE)
     except _TradeError:
         raise
     except Exception as e:
@@ -3569,6 +3576,14 @@ async def _execute_hyperliquid_real(user_id, symbol, side, usdt_amount, quantity
         await db.bots.update_one({"user_id": user_id, "symbol": symbol}, {"$set": {"last_trade_error": msg, "last_error_at": iso(now_utc())}})
         raise _TradeError(400, msg)
     quote_spent = filled_qty * avg_price
+
+    # PARTIAL-FILL WATCH (BUY): the IOC order truncated — it filled less than the
+    # requested amount because the book was thin even inside the slippage band. We
+    # can't un-buy, but surface it clearly so a short/"piece" order is never silent.
+    if side == "BUY" and usdt_amount and quote_spent + 1e-6 < float(usdt_amount) * 0.9:
+        logger.warning(
+            f"[hyperliquid trade] {symbol} BUY partial fill: requested ${float(usdt_amount):.2f} "
+            f"but only ${quote_spent:.2f} filled (thin book inside {HL_SLIPPAGE*100:.0f}% cap).")
 
     if side == "BUY":
         new_qty = bot.get("position_qty", 0.0) + filled_qty
