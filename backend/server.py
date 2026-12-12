@@ -4185,6 +4185,18 @@ async def _bot_tick(bot: dict):
                     _upper_entry = sp_ceiling          # stored band top (fallback)
                 if _upper_entry <= 0:
                     _upper_entry = _ceil_cap           # first sub (C{start}): upper = deepest base
+                # LOWER-neighbour FLOOR: this sub must also stay strictly ABOVE every call
+                # BELOW it (call > sp_call). Stops an UPPER sub from recycling DOWN past a
+                # lower sub in a deep crash — which would invert the ladder (e.g. C5 buying
+                # below C6). Skipped only if the lower data is itself inverted (>= upper),
+                # to avoid a deadlock while legacy/stale subs self-heal.
+                _lower_entry = 0.0
+                for _o in sub_positions:
+                    if int(_o.get("call", 0) or 0) > sp_call:
+                        _oe = float(_o.get("entry0") or _o.get("buy_price") or 0)
+                        if _oe > _lower_entry:
+                            _lower_entry = _oe
+                _above_lower = (_lower_entry <= 0) or (_lower_entry >= _upper_entry) or (price > _lower_entry)
                 # DEPTH rule: however many times this sub has already booked profit, it may
                 # NOT re-buy until the price has fallen the FULL configured drop% BELOW the
                 # upper call's entry — i.e. the trough must reach upper_entry × (1 − drop%).
@@ -4195,7 +4207,7 @@ async def _bot_tick(bot: dict):
                 _dropped_enough = (_rebuy_level <= 0) or (r_low <= _rebuy_level)
                 # Never re-buy at/above the upper call's entry (or the base) either.
                 _below_upper = (_upper_entry <= 0) or (price < _upper_entry)
-                if (r_low > 0 and price >= rebound and _below_upper
+                if (r_low > 0 and price >= rebound and _below_upper and _above_lower
                         and _below_base and _dropped_enough):
                     # Re-buy uses the CURRENT config amount (first_buy × this call's
                     # multiplier), NOT the amount stored when the sub was first opened.
