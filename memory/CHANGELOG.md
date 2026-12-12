@@ -1,3 +1,11 @@
+## 2026-12-13 — FIX: NEAR (and other 'O'-bridged coins) wrongly rejected as "not listed on Hyperliquid spot"
+- Report (user): Hyperliquid app shows NEAR/USDC spot, but starting a NEAR bot errored "NEAR is not listed on Hyperliquid spot."
+- ROOT CAUSE: queried HL spotMeta — NEAR's spot token name is **ONEAR** (pair ONEAR/USDC @496), displayed as "NEAR". The resolver `_hl_candidate_names` only tried base + Unit-bridged "U"+base (e.g. USOL, UZEC) — it did NOT try the "O" bridge prefix, so ONEAR never matched → "not listed".
+- FIX (server.py `_hl_candidate_names`): candidates now include `"O" + base` alongside `base` and `"U" + base`.
+- VERIFY (live HL public info): NEARUSDT→ONEAR @496, NEARUSDC→ONEAR @496, SOLUSDT→USOL @156, ZECUSDT→UZEC @272, HYPEUSDT→HYPE @107 — all resolve correctly.
+- STATUS: compiles + restarts clean, resolver verified against live Hyperliquid. Needs prod deploy for NEAR to be startable there.
+
+
 ## 2026-12-12 — FEATURE: proactive "too small to sell" notice on dust sub-bins (Hyperliquid <$10)
 - Report (user, ZEC C4 screenshot): C4 hit its TP (+2.97% > +1.2%) but its value is only ~$9.2 (0.0127 ZEC) — below Hyperliquid's $10 min. It wasn't selling and showed NO notice (unlike HYPE which showed the exchange-reject error). User wants a clear notice that the lot is too small so they know it's the EXCHANGE limit, not their fault.
 - Why HYPE showed it but C4 didn't: the red "Sell blocked" only appears AFTER a sell is attempted (HYPE had pulled back and tried; C4 was still riding the peak, no attempt yet).

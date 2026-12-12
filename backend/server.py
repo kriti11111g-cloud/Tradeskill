@@ -3461,14 +3461,15 @@ def _hl_spot_universe(info: "_HLInfo", network: str) -> dict:
 
 def _hl_candidate_names(symbol: str) -> list:
     """Possible Hyperliquid spot token names for an app symbol (e.g. BTCUSDT).
-    Tries an explicit override, the direct base, and the Unit-bridged 'U'+base
-    (majors like BTC/ETH/SOL are listed on HL as UBTC/UETH/USOL)."""
+    Tries an explicit override, the direct base, and bridge-prefixed names: Unit
+    'U'+base (majors like BTC/ETH/SOL listed as UBTC/UETH/USOL) and 'O'+base
+    (other bridged coins, e.g. NEAR is listed on HL spot as ONEAR)."""
     base = symbol.upper().replace("USDT", "").replace("USDC", "")
     names = []
     ov = _HL_SPOT_BASE.get(symbol.upper())
     if ov:
         names.append(ov.upper())
-    names += [base, "U" + base]
+    names += [base, "U" + base, "O" + base]
     seen, out = set(), []
     for n in names:
         if n and n not in seen:
