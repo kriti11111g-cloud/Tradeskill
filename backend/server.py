@@ -3745,6 +3745,7 @@ async def _execute_trade(*, user_id, symbol, side, usdt_amount=None, quantity=No
             "id": str(uuid.uuid4()), "user_id": user_id, "symbol": symbol, "side": side,
             "price": avg_price, "quantity": filled_qty, "amount": quote_spent,
             "profit": profit, "mode": mode, "source": source,
+            "exchange": bot.get("exchange", "binance"),
             "binance_order_id": order.get("orderId"), "binance_status": order.get("status"),
             "created_at": iso(now_utc()),
         }
@@ -3851,6 +3852,7 @@ async def _execute_trade(*, user_id, symbol, side, usdt_amount=None, quantity=No
         "id": str(uuid.uuid4()), "user_id": user_id, "symbol": symbol, "side": side,
         "price": price, "quantity": resp_qty, "amount": resp_amount,
         "profit": profit, "mode": "demo", "source": source,
+        "exchange": bot.get("exchange", "binance"),
         "created_at": iso(now_utc()),
     }
     await db.transactions.insert_one(txn)
@@ -4873,10 +4875,30 @@ async def wallet_spot(user: dict = Depends(get_current_user)):
             return {"exchange": "kucoin", "mode": kmode, "connected": False, "usdt_balance": 0.0,
                     "error": f"KuCoin connection failed: {str(e)[:120]}"}
 
+    # Hyperliquid (real/testnet) — spot USDC balance
+    hinfo, _hex, hmode, haddr = await get_user_hyperliquid(uid)
+    if hinfo and hmode in ("real", "testnet"):
+        try:
+            state = await run_in_threadpool(hinfo.spot_user_state, haddr)
+            usdc = 0.0
+            for b in (state or {}).get("balances", []):
+                if b.get("coin") in ("USDC", "USDT"):
+                    usdc = float(b.get("total", 0) or 0)
+                    break
+            return {"exchange": "hyperliquid", "mode": hmode, "connected": True, "usdt_balance": round(usdc, 4)}
+        except Exception as e:
+            logger.warning(f"wallet/spot hyperliquid fetch failed for {uid}: {e}")
+            return {"exchange": "hyperliquid", "mode": hmode, "connected": False, "usdt_balance": 0.0,
+                    "error": f"Hyperliquid connection failed: {str(e)[:120]}"}
+
     # Binance
     client, mode = await get_user_binance(uid)
     if not client:
-        return {"exchange": "binance", "mode": "demo", "connected": False, "usdt_balance": demo_balance}
+        # DEMO wallet — label it with the exchange the user actually selected
+        # (active_exchange), NOT a hardcoded "binance". So a Hyperliquid/KuCoin/LBank
+        # user running in demo sees their own exchange name, not "Binance Spot Demo".
+        demo_ex = user.get("active_exchange") or "binance"
+        return {"exchange": demo_ex, "mode": "demo", "connected": False, "usdt_balance": demo_balance}
     try:
         data = await run_in_threadpool(client.get_account)
         usdt = 0.0

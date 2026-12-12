@@ -8,12 +8,13 @@ import CoinIcon from "@/components/CoinIcon";
 
 const filters = ["ALL", "SELL", "BUY"];
 const monoNum = { fontVariantNumeric: "tabular-nums" };
-const EX_NAME = { binance: "Binance", kucoin: "KuCoin", lbank: "LBank" };
-const EX_COLOR = { binance: "#F59E0B", kucoin: "#24AE8F", lbank: "#1E88E5" };
+const EX_NAME = { binance: "Binance", kucoin: "KuCoin", lbank: "LBank", hyperliquid: "Hyperliquid" };
+const EX_COLOR = { binance: "#F59E0B", kucoin: "#24AE8F", lbank: "#1E88E5", hyperliquid: "#0B3B36" };
 const EX_LOGO = {
   binance: "https://coin-images.coingecko.com/markets/images/52/small/binance.jpg",
   kucoin: "https://coin-images.coingecko.com/markets/images/61/small/kucoin.png",
   lbank: "https://coin-images.coingecko.com/markets/images/118/small/LBank_200_200.png?1757347528",
+  hyperliquid: "https://customer-assets-lxgj4vgw.emergentagent.net/job_tgx-api-gateway/artifacts/c48ff1bb886e9d5b_logo.png",
 };
 const ExBadge = ({ ex, size = 11 }) => {
   const id = EX_NAME[ex] ? ex : "binance";
@@ -269,7 +270,7 @@ export default function Transactions() {
                     >
                       {t.side}
                     </span>
-                    <ExBadge ex={t.exchange} size={11} />
+                    <ExBadge ex={t.exchange || wallet?.exchange} size={11} />
                   </div>
                   {/* Price row */}
                   <div className="flex items-baseline gap-1.5 mt-1" style={monoNum}>
