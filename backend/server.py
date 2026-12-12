@@ -4288,6 +4288,14 @@ async def _bot_tick(bot: dict):
             pass
     if base_qty > 1e-9 and base_avg > 0:
         tp_trigger = base_avg * (1 + tp_ratio / 100.0)
+        # Clear a STALE peak that sits BELOW the (now-correct) TP trigger. Such a peak was
+        # armed earlier by a wrong/drifted average — the base never actually reached its
+        # real take-profit. Without this, the "Base riding the peak" banner (and pullback
+        # sell) would keep showing on a base that is actually at a loss.
+        if peak > 0 and peak < tp_trigger:
+            await db.bots.update_one(
+                {"user_id": user_id, "symbol": symbol}, {"$set": {"peak_price": 0.0}})
+            peak = 0.0
         if price >= tp_trigger and price > peak:
             await db.bots.update_one(
                 {"user_id": user_id, "symbol": symbol},

@@ -734,7 +734,10 @@ function BotRow({ bot, onDone }) {
   // peak — it can also sit BELOW the base (e.g. +1.3% after a 1.6% spike).
   const tpRatio = bot.whole_take_profit_ratio || 1.5;
   const tpCb = bot.whole_take_profit_callback || 0.3;
-  const tpHitLive = hasPos && live >= avg * (1 + tpRatio / 100);
+  // Use the REAL base average (Entry..C3 fills) — NOT the blended avg_price which
+  // drifts after many sub trades and would falsely "arm" the base at a loss.
+  const _baseAvgForTp = bBaseAvg > 0 ? bBaseAvg : avg;
+  const tpHitLive = hasPos && live >= _baseAvgForTp * (1 + tpRatio / 100);
   const effPeak = Math.max(bot.peak_price || 0, tpHitLive ? live : 0);
   let wftPct = tpRatio;
   if (hasPos && effPeak > 0) {
