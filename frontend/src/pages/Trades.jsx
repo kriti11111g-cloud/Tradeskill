@@ -973,10 +973,19 @@ function BotRow({ bot, onDone }) {
           .filter((s) => String(s.state || "") === "holding" && Number(s.qty || 0) > 0)
           .sort((a, b) => Number(b.entry0 || b.buy_price || 0) - Number(a.entry0 || a.buy_price || 0));
         const armed = [];
-        if (effPeak > 0) armed.push({ label: "Base", peak: effPeak, sell: effPeak * (1 - tpCb / 100) });
+        // Only flag a call as "about to sell" when the LIVE price is still inside its
+        // profit zone (>= entry+(tp-callback)%). A stored peak alone is NOT enough — if
+        // price spiked (arming the peak) then fell back below the floor, the call is
+        // HOLDING to protect profit, not about to sell. This kills the stale/false
+        // "Smart profit lock" banner that showed while P&L sat near 0%.
+        const baseFloor = _baseAvgForTp > 0 ? _baseAvgForTp * (1 + Math.max(tpRatio - tpCb, 0) / 100) : 0;
+        if (effPeak > 0 && (baseFloor <= 0 || live >= baseFloor)) armed.push({ label: "Base", peak: effPeak, sell: effPeak * (1 - tpCb / 100) });
         heldSubs.forEach((s, idx) => {
           const pk = Number(s.peak || 0);
-          if (pk > 0) armed.push({ label: `C${sbmStart + idx}`, peak: pk, sell: pk * (1 - tpCb / 100) });
+          const sEntry = Number(s.entry0 || s.buy_price || 0);
+          const sTp = Number(s.tp_pct || tpRatio);
+          const sFloor = sEntry > 0 ? sEntry * (1 + Math.max(sTp - tpCb, 0) / 100) : 0;
+          if (pk > 0 && (sFloor <= 0 || live >= sFloor)) armed.push({ label: `C${sbmStart + idx}`, peak: pk, sell: pk * (1 - tpCb / 100) });
         });
         if (armed.length === 0) return null;
         const names = armed.map((a) => a.label);

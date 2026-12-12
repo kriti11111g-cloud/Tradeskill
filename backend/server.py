@@ -1787,7 +1787,16 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
         sub_peak = float(sp.get("peak", 0) or 0)
         sub_block = str(sp.get("block_reason", "") or "")
         tp_price = entry * (1 + tp_pct / 100.0) if entry > 0 else 0.0
-        trailing = sub_state == "holding" and sub_peak > 0
+        # "About to sell" banner must reflect the LIVE state, not a stale stored peak.
+        # The engine only sells once price is back in the profit zone (>= entry+(tp-cb)%
+        # = the same profit_floor the real sell uses). If price spiked up (arming the
+        # peak) and then fell BACK below that floor, the sub is NOT about to sell — it is
+        # HOLDING, waiting to climb back. So only flag `trailing` when the live price is
+        # actually inside the sell-arming zone; otherwise the banner (wrongly) says
+        # "about to sell" while the P&L sits near 0%.
+        _profit_floor = entry * (1 + max(tp_pct - _sub_cb, 0.0) / 100.0) if entry > 0 else 0.0
+        _in_zone = (current_price <= 0) or (_profit_floor <= 0) or (current_price >= _profit_floor)
+        trailing = sub_state == "holding" and sub_peak > 0 and _in_zone
         trail_sell_price = round(sub_peak * (1 - _sub_cb / 100.0), 8) if trailing else 0
         out.append({
             "level": disp_level,

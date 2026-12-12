@@ -1,3 +1,13 @@
+## 2026-12-12 — FIX: stale "about to sell / Smart profit lock" banner (price fell out of zone)
+- Report (user screenshot): C6 card showed green banner "Smart trigger ON — target hit · about to sell · Riding peak $744.51 ≈ sells $743.02" while its Live P&L was +$0 (+0.03%) — i.e. price had fallen back to ~$734.8, FAR below the $743.02 sell trigger. C7 (also in profit) showed no banner → looked inconsistent/false.
+- ROOT CAUSE: the "about to sell" flag only checked that a peak was stored (`sub_state=="holding" and peak>0`) — it did NOT check the LIVE price. Once a peak armed on a spike, the banner stayed even after price dropped below the profit floor (where the engine correctly HOLDS to protect profit, not sell). So the banner was stale/misleading.
+- FIX (both display paths now gate on live price being inside the sell-arming zone = entry+(tp−callback)%, the SAME floor the real sell uses):
+  1. Backend `_sub_position_breakdown` (drives the SBM-modal per-sub banner): `trailing` now also requires `current_price >= profit_floor` (falls back to old behavior only when price is unknown/0).
+  2. Frontend `Trades.jsx` main-card aggregate "Smart profit lock" banner: the `armed` list now includes Base only if `live >= baseFloor`, and each sub only if `live >= its floor`.
+- Engine sell logic itself was already correct (held C6 below floor to avoid a near-breakeven sell) — this was purely a misleading display flag.
+- STATUS: backend + frontend compile/restart clean. Logic verified by code reasoning (couldn't reproduce the exact armed-sub state in preview demo data). Needs prod deploy to visually confirm the banner clears when price leaves the zone.
+
+
 ## 2026-12-12 — RULE: never buy below the full configured amount (low-fund dust fix)
 - User decision: leave existing dust alone (he will manual-sell when it turns profitable). NO auto bundle/top-up.
 - Hard rule requested: a buy must ALWAYS be the full configured order amount. If balance < that amount (even $14 of a $15 order, or $1/$2/$3), the buy must NOT happen — show "insufficient balance" on the card immediately. Applies at whatever the user sets ($15 → never below $15; $20 → never below $20; $100 → never below $100). Problem only hit low-fund users; high-fund (C20) users were fine → confirms partial-buy-on-low-balance was the cause.
