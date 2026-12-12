@@ -4334,7 +4334,12 @@ async def _bot_tick(bot: dict):
                         _oe = float(_o.get("entry0") or _o.get("buy_price") or 0)
                         if _oe > _lower_entry:
                             _lower_entry = _oe
-                _above_lower = (_lower_entry <= 0) or (_lower_entry >= _upper_entry) or (price > _lower_entry)
+                # ABSOLUTE (no escape): an UPPER sub may NEVER re-buy at/below a HELD
+                # lower sub's entry. The old `_lower_entry >= _upper_entry` escape let
+                # C4 recycle DOWN past C5 (inverting the ladder → guaranteed loss). We
+                # now always require price strictly above the deepest lower sub; if that
+                # never happens the sub simply waits (safe) instead of inverting.
+                _above_lower = (_lower_entry <= 0) or (price > _lower_entry)
                 # DEPTH rule: however many times this sub has already booked profit, it may
                 # NOT re-buy until the price has fallen the FULL configured drop% BELOW the
                 # upper call's entry — i.e. the trough must reach upper_entry × (1 − drop%).
@@ -4524,7 +4529,12 @@ async def _bot_tick(bot: dict):
 
             # Fire the safety order once price recovers by dca_callback% from trough
             recover_trigger = trough * (1 + dca_callback / 100.0)
-            if price >= recover_trigger and trough > 0:
+            # INVERSION GUARD: a NEW (deeper) sub must open strictly BELOW the deepest
+            # order currently held (the call directly above it). No matter how shallow
+            # the trough/bounce was, never open a deeper call at/above the call above it
+            # — that inverts the ladder and books a guaranteed loss (the C5-above-C4 bug).
+            _anchor_floor = _dca_anchor_price(bot, avg_price)
+            if price >= recover_trigger and trough > 0 and (_anchor_floor <= 0 or price < _anchor_floor):
                 rule = _get_margin_rule(bot, mc_count)
                 amount = first_buy * rule["multiplier"]
                 call_num = mc_count + 1  # is safety order ka call number (C1, C2 ...)

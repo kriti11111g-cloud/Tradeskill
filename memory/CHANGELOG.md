@@ -1,3 +1,12 @@
+## 2026-12-13 — FIX: ladder INVERSION — a deeper sub bought ABOVE the sub above it (real loss)
+- Report (user, prod screenshot): C4 was @ $47,750, then C4 recycled DOWN to $47,738 while C5 sat @ $47,750 — so C5 (deeper call) ended up ABOVE C4 (shallower). Deep sub above shallow sub = inverted ladder = guaranteed loss. User: "galat rule ke karan buy kar liya, drop% ne nuksan kiya."
+- ROOT CAUSES (two paths):
+  1. Re-buy path (`_bot_tick`, ~line 4337): `_above_lower` had an escape `(_lower_entry >= _upper_entry)` that let an UPPER sub (C4) recycle DOWN past a HELD lower sub (C5). Removed the escape — now an upper sub can NEVER re-buy at/below a held lower sub's entry; it just waits (safe).
+  2. New-sub DCA creation path (~line 4527): had NO inversion guard. Added `price < _dca_anchor_price(bot)` (deepest held entry) as a hard precondition — a new deeper call can never open at/above the call directly above it, regardless of how shallow the trough/bounce was.
+- NOTE: guards prevent NEW inversions. Any already-inverted sub currently open in prod won't auto-repair — it will sell at its own TP or can be closed manually.
+- STATUS: compiles + restarts clean. Needs prod deploy.
+
+
 ## 2026-12-13 — FIX: next-sub "Processing" card appeared too early with a wrong (inverted) buy price
 - Report (user, prod): C4 held @ $47,750, drop% = 1.7%. The C5 "Processing" card showed "Buys ≈ $47,760.19" — ABOVE C4 (ladder inversion) and appeared before price actually dropped 1.7%. User's rule: C5 card must open only when price falls 1.7% below C4 (≈ $46,938), then buy on the 0.2% green bounce.
 - ROOT CAUSE: `_armed_next` (drives the "Processing" card + armed_buy) was `trough > 0` only. A stale/shallow `dca_bottom_price` (≈0.18% below C4) made it fire early; buy_trigger = trough×(1+cb%) then landed above C4.
