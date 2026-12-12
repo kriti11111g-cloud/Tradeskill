@@ -671,11 +671,22 @@ function BotRow({ bot, onDone }) {
   // this equals exactly the sum of the per-call cards in the SBM modal and does NOT
   // drift with the engine's blended avg_price. Falls back to qty×(live−avg) when the
   // true cost isn't available or doesn't reconcile with the held qty.
+  // MAIN CARD P&L = BASE CALLS ONLY (Entry..C{start-1}) at their shared average.
+  // Sub-beans (C4+) are INDEPENDENT — their floating P&L is NOT shown here (user sees
+  // each sub's own price & TP inside the SBM panel). So this number is exactly the
+  // "base loss/profit" against the base average. We derive the base cost by removing
+  // the currently-held sub-bins' cost from the true held cost (or qty×avg fallback).
   const trueQty = bot.true_held_qty || 0;
   const trueCost = bot.true_held_cost || 0;
   const useTrue = hasPos && trueQty > 0 && Math.abs(trueQty - qty) / qty < 0.03;
-  const floating = !hasPos ? 0 : (useTrue ? trueQty * live - trueCost : qty * live - qty * avg);
-  const floatPct = !hasPos ? 0 : (useTrue ? (trueCost > 0 ? (floating / trueCost) * 100 : 0) : (avg > 0 ? ((live - avg) / avg) * 100 : 0));
+  const _heldSubsPnl = (bot.sub_positions || []).filter((sp) => sp.state === "holding" && (sp.qty || 0) > 0);
+  const _subHoldQty = _heldSubsPnl.reduce((s, sp) => s + Number(sp.qty || 0), 0);
+  const _subHoldCost = _heldSubsPnl.reduce((s, sp) => s + Number(sp.qty || 0) * Number(sp.entry0 || sp.buy_price || 0), 0);
+  const baseQtyCard = Math.max(0, qty - _subHoldQty);
+  const _totalCost = useTrue ? trueCost : qty * avg;
+  const baseCostCard = Math.max(0, _totalCost - _subHoldCost);
+  const floating = (!hasPos || baseQtyCard <= 1e-9) ? 0 : (baseQtyCard * live - baseCostCard);
+  const floatPct = (!hasPos || baseCostCard <= 0) ? 0 : (floating / baseCostCard) * 100;
   const negative = floating < 0;
   const round = bot.cycles_completed || 0; // eslint-disable-line no-unused-vars
   const mode = bot.trade_mode || "cycle";
@@ -859,7 +870,7 @@ function BotRow({ bot, onDone }) {
           </div>
         </div>
         <div className="text-center">
-          <div className="text-[10px] font-semibold" style={{ color: "var(--text-mute)" }}>Total Portfolio P&L</div>
+          <div className="text-[10px] font-semibold" style={{ color: "var(--text-mute)" }}>Base P&L</div>
           <div className="text-[15px] font-black tabular-nums leading-tight" style={{ color: hasPos ? (negative ? "var(--bad)" : "var(--good)") : "var(--text-mute)" }} data-testid={`bot-total-pnl-${bot.symbol}`}>
             {hasPos ? `$${negative ? "-" : "+"}${fmtNum(Math.abs(floating), 2)}` : "—"}
             {hasPos && (
