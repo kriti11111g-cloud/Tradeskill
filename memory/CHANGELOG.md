@@ -1,3 +1,14 @@
+## 2026-12-12 — FEATURE: same "Processing / ready-to-buy" card for SUB-BINS (C5+), not just base
+- Request (user): the per-call "Processing" rule must also apply to sub-bins — e.g. C4 held, price drops the configured drop% below C4 → a NEW C5 card should appear, spin (processing) and show the ready-to-buy popup, then buy on the green bounce. Same loop for every sub.
+- Gap: the SBM breakdown only rendered cards for ACTIVELY-HELD subs; the next (not-yet-bought) sub had no card, so "Processing" couldn't show for C5+.
+- FIX (server.py `_sub_position_breakdown`):
+  - Added armed-buy vars (`_trough` = dca_bottom_price, `_buy_cb`, `_armed_next` = trough>0 & mc_count<mc_limit, `_buy_trigger` = trough×(1+cb%), `_next_call` = mc_count+1).
+  - Base pending levels now carry `armed_buy`/`buy_trigger` when they are the armed next call.
+  - After the held-sub loop, when armed AND the next call is a sub (`_next_call >= sbm_start`), append a PENDING next-sub card at the end of the ladder: `filled:false, is_subbeam:true, sub_state:"processing", armed_buy:true, buy_trigger, entry_price≈buy_trigger, projected tp`.
+- FIX (Trades.jsx LevelCard): `isNextArmed` now reads the backend `lv.armed_buy` flag (and `lv.buy_trigger`) instead of recomputing level math — so it lights up for BOTH base and sub next-calls. "PROCESSING" status, spinning RefreshCw, blue border, ready-to-buy note.
+- STATUS: backend + frontend compile/restart clean (last 4 webpack compiles all "compiled with 23 warnings", no errors). Couldn't get authenticated visual in preview (test login 401 / route harness). Needs prod deploy to see the C5 Processing card live when a sub is armed.
+
+
 ## 2026-12-12 — FIX `)}` leak + MOVE "ready to buy" from main card to per-call SBM card
 - Report (user screenshot): BTC/USDT main card showed a broken "Next order on hold:" banner with a literal `)}` leaking below it. Also: user does NOT want the buy-ready indicator on the MAIN trade card — wants it in the SBM view as the next call's own card showing "Processing" (not "Pending") + the ready-to-buy note inside that card.
 - ROOT CAUSE of `)}`: the earlier main-card buy-banner edit accidentally dropped the error banner's opening conditional `{(bot.last_trade_error || bot.stop_reason) && (`, leaving an orphan `)}` that rendered as text.

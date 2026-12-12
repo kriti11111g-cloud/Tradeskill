@@ -1657,6 +1657,14 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
     wtp = float(bot.get("whole_take_profit_ratio", 1.25) or 1.25)
     sbm_start = int(bot.get("sub_position_start") or SUB_POSITION_START)
     real_subs = {int(sp.get("call", 0) or 0): sp for sp in (bot.get("sub_positions") or [])}
+    # Armed-buy state: the engine has hit the next call's drop% target and is now
+    # tracking the trough, waiting for a buy_in_callback% green bounce before buying.
+    # Surfaced per-card so the NEXT call shows "Processing" + a ready-to-buy note.
+    _trough = float(bot.get("dca_bottom_price", 0) or 0)
+    _buy_cb = float(bot.get("buy_in_callback", 0.25) or 0.25)
+    _armed_next = _trough > 0 and mc_count < mc_limit
+    _buy_trigger = round(_trough * (1 + _buy_cb / 100.0), 8) if _trough > 0 else 0
+    _next_call = mc_count + 1   # engine's next call number (Entry=0, C1=1, ...)
 
     def drop_at(i):   # i = 1-indexed safety order -> margin_config[i-1] (raw %, not clamped)
         r = cfg[min(i - 1, len(cfg) - 1)]
@@ -1765,6 +1773,8 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
             "tp_price": round(entry * (1 + tp_pct / 100.0), 8) if entry > 0 else 0,
             "drop_pct": round(d, 2), "cycles": 0, "sub_state": "", "peak": 0,
             "trailing": False, "trail_sell_price": 0, "block_reason": "",
+            "armed_buy": bool(_armed_next and _next_call == i and i > mc_count),
+            "buy_trigger": _buy_trigger if (_armed_next and _next_call == i) else 0,
         })
         if entry > 0 and not disabled:
             price = entry   # only real rungs move the ladder down
@@ -1811,6 +1821,27 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
             "peak": round(sub_peak, 8) if sub_peak > 0 else 0,
             "trailing": trailing, "trail_sell_price": trail_sell_price,
             "block_reason": sub_block,
+            "armed_buy": False, "buy_trigger": 0,
+        })
+
+    # PENDING NEXT SUB-BIN card: when the engine is armed (trough hit) and the NEXT
+    # call is a sub-bin (C{start}+), show a fresh "Processing" card at the end of the
+    # ladder so the user sees the next sub is ready to buy on the green bounce — the
+    # SAME rule as the base calls, now for every sub (C5, C6 …).
+    if _armed_next and _next_call >= sbm_start:
+        _disp = sbm_start + len(real_list)
+        _ptp = float(tps[_next_call - 1]) if (_next_call - 1) < len(tps) else wtp
+        _pamt = first_buy * (mult_at(_next_call) if mult_at(_next_call) > 0 else 1.0)
+        out.append({
+            "level": _disp, "real_call": _next_call,
+            "filled": False, "is_subbeam": True, "disabled": False,
+            "entry_price": _buy_trigger,
+            "qty": 0, "amount_usdt": round(_pamt, 2),
+            "tp_pct": round(_ptp, 2),
+            "tp_price": round(_buy_trigger * (1 + _ptp / 100.0), 8) if _buy_trigger > 0 else 0,
+            "drop_pct": 0, "cycles": 0, "sub_state": "processing",
+            "peak": 0, "trailing": False, "trail_sell_price": 0,
+            "block_reason": "", "armed_buy": True, "buy_trigger": _buy_trigger,
         })
     return out
 

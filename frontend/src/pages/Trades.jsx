@@ -362,9 +362,8 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
     // "processing" — armed and waiting for a buy_in_callback% green bounce before it
     // buys. (Engine already behaves this way; this only surfaces the state.)
     const _buyCb = Number(data?.buy_in_callback || 0.25);
-    const _buyTrough = Number(data?.dca_bottom_price || 0);
-    const _buyTrig = Number(data?.dca_recover_trigger_price || 0) || (_buyTrough > 0 ? _buyTrough * (1 + _buyCb / 100) : 0);
-    const isNextArmed = !!data?.dca_armed && _buyTrough > 0 && !lv.filled && lv.level === (mcCount + 1);
+    const _buyTrig = Number(lv.buy_trigger || 0) || Number(data?.dca_recover_trigger_price || 0);
+    const isNextArmed = !!lv.armed_buy;
     const borderColFinal = isNextArmed ? "#3b82f6" : borderCol;
     const dotFinal = isNextArmed ? "#3b82f6" : dot;
     return (
