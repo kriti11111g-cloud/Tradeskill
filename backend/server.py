@@ -1665,6 +1665,7 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
     _armed_next = _trough > 0 and mc_count < mc_limit
     _buy_trigger = round(_trough * (1 + _buy_cb / 100.0), 8) if _trough > 0 else 0
     _next_call = mc_count + 1   # engine's next call number (Entry=0, C1=1, ...)
+    _is_hl = str(bot.get("exchange", "") or "") == "hyperliquid"
 
     def drop_at(i):   # i = 1-indexed safety order -> margin_config[i-1] (raw %, not clamped)
         r = cfg[min(i - 1, len(cfg) - 1)]
@@ -1808,6 +1809,13 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
         _in_zone = (current_price <= 0) or (_profit_floor <= 0) or (current_price >= _profit_floor)
         trailing = sub_state == "holding" and sub_peak > 0 and _in_zone
         trail_sell_price = round(sub_peak * (1 - _sub_cb / 100.0), 8) if trailing else 0
+        # Dust guard (Hyperliquid min 10 USDC): a held sub whose current value is below
+        # the exchange minimum CANNOT be sold even after it hits TP. Surface it so the
+        # user sees WHY it isn't selling (exchange limit, not a bug) — proactively, not
+        # only after a failed sell attempt.
+        _sub_val = qty * current_price if current_price > 0 else 0.0
+        _tp_hit = current_price > 0 and tp_price > 0 and current_price >= tp_price
+        _below_min = bool(_is_hl and 0 < _sub_val < HL_MIN_ORDER_USDC)
         out.append({
             "level": disp_level,
             "real_call": int(sp.get("call", disp_level) or disp_level),
@@ -1822,6 +1830,8 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
             "trailing": trailing, "trail_sell_price": trail_sell_price,
             "block_reason": sub_block,
             "armed_buy": False, "buy_trigger": 0,
+            "value_usdt": round(_sub_val, 2), "below_min_order": _below_min,
+            "min_order_usdc": HL_MIN_ORDER_USDC, "tp_hit": bool(_tp_hit),
         })
 
     # PENDING NEXT SUB-BIN card: when the engine is armed (trough hit) and the NEXT

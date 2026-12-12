@@ -1,3 +1,12 @@
+## 2026-12-12 — FEATURE: proactive "too small to sell" notice on dust sub-bins (Hyperliquid <$10)
+- Report (user, ZEC C4 screenshot): C4 hit its TP (+2.97% > +1.2%) but its value is only ~$9.2 (0.0127 ZEC) — below Hyperliquid's $10 min. It wasn't selling and showed NO notice (unlike HYPE which showed the exchange-reject error). User wants a clear notice that the lot is too small so they know it's the EXCHANGE limit, not their fault.
+- Why HYPE showed it but C4 didn't: the red "Sell blocked" only appears AFTER a sell is attempted (HYPE had pulled back and tried; C4 was still riding the peak, no attempt yet).
+- ADDED (server.py `_sub_position_breakdown`, held-sub cards): `value_usdt` (qty×price), `below_min_order` (true when exchange==hyperliquid and 0 < value < HL_MIN_ORDER_USDC), `min_order_usdc`, `tp_hit`. `_is_hl` flag added at top.
+- ADDED (Trades.jsx LevelCard): amber notice on a filled sub when `below_min_order` and no block_reason: "Target hit — but too small to sell · This lot is only $X — below the exchange minimum of $10 · the exchange rejects the sell (not an app error) · it will sell automatically once value rises above $10." testid `sbm-below-min-{level}`.
+- Combined with the earlier profit-lock change (sells every tick once armed+pullback+profit), a dust sub now: shows the amber notice proactively (TP hit), and the red "Sell blocked — exchange reject: min 10 USDC" when it actually attempts.
+- STATUS: backend + frontend compile/restart clean. Needs prod deploy to see live on C4.
+
+
 ## 2026-12-12 — CHANGE: profit-lock on the way down (TP hit → sell on pullback, don't hold into a drop)
 - Request (user): when TP (1.2%) is hit and price then falls, the bot sometimes did NOT sell, so the profit was missed when price kept dropping. User wants: once TP is hit, if price pulls back (0.2%), SELL and lock at least ~1% — never miss the profit; still never sell at a loss.
 - Previous behaviour: sell fired only when `price <= pullback_trigger AND price >= profit_floor` (floor = cost + (tp−callback)%). On a FAST drop that gapped below the floor in one tick, the floor condition blocked the sell → the bot HELD and waited for recovery → profit missed.

@@ -561,6 +561,19 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
             </span>
           </div>
         )}
+        {lv.filled && lv.below_min_order && !lv.block_reason && (
+          <div className="mt-2 rounded-lg px-2.5 py-2 flex items-start gap-1.5 leading-snug" style={{ background: "rgba(245,158,11,0.12)", border: "1px solid rgba(245,158,11,0.4)" }} data-testid={`sbm-below-min-${lv.level}`}>
+            <AlertTriangle size={13} className="shrink-0 mt-0.5" style={{ color: "#f59e0b" }} />
+            <div className="min-w-0">
+              <div className="text-[10px] font-black" style={{ color: "#f59e0b" }}>
+                {lv.tp_hit ? "Target hit — but too small to sell" : "Too small to sell on exchange"}
+              </div>
+              <div className="text-[9.5px] font-semibold" style={{ color: "var(--text-mute)" }}>
+                This lot is only <span className="font-black" style={{ color: "var(--ink)" }}>${fmtNum(lv.value_usdt, 2)}</span> — below the exchange minimum of <span className="font-black" style={{ color: "var(--ink)" }}>${fmtNum(lv.min_order_usdc || 10, 0)}</span>. The exchange rejects the sell (not an app error). It will sell automatically once its value rises above ${fmtNum(lv.min_order_usdc || 10, 0)}.
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   };
