@@ -1,3 +1,11 @@
+## 2026-12-12 — FIX: sub-bin (C4) never re-buys after all subs close (stale anchor)
+- Report (user, prod): ZEC bot, 0/17 active subs, live $730.13, base C3 entry $746.18 (price ~2.1% below C3, >configured 1.6% drop). No sub re-bought even though drop% was met and a ~0.2% green bounce was forming. User: after subs close in profit, C4 must re-buy off C3's entry − drop% + 0.2% green bounce.
+- ROOT CAUSE: `_dca_anchor_price(bot)` anchors the next safety/sub order on the DEEPEST HELD sub when subs exist, but when NO subs are held it falls back to `last_buy_price` → which is left pointing at a sub that already CLOSED (deeper than C3). So next_buy was computed far too low; price never reached that stale level → C4 never re-bought.
+- FIX (server.py `_bot_tick`, inside the base-reconstruction block): when `not _hold_subs` (no sub-bins held), override `next_buy` to anchor on the DEEPEST BASE fill (min of reconstructed Entry..C{start-1} = C3 entry) × (1 − next drop%). When subs ARE held, behaviour unchanged (still anchors on deepest held sub). No regression during base-building (deepest base == last base buy there).
+- Effect for the reported case: next_buy = 746.18 × (1−1.6%) = $734.24; price $730.13 < $734.24 → trough tracking; fires on +0.2% bounce above trough (~$728.87 → ~$730.33).
+- STATUS: compiles + restarts clean. Diagnosis is production-state-based (can't read prod DB from here); fix makes the anchor deterministic on C3 per the user's rule. Needs prod deploy + live confirm. Display-side next_buy in /bots detail still uses _dca_anchor_price fallback (cosmetic; engine is authoritative).
+
+
 ## 2026-12-12 — FIX: stale "insufficient balance / next order on hold" banner after deposit
 - Report (user screenshot): after depositing fresh funds (71.01 USDC available), the HYPE/USDT card STILL showed "Next order on hold: Insufficient balance for DCA — please deposit or Close position."
 - ROOT CAUSE: the banner renders `bot.last_trade_error`, which was only cleared on the NEXT successful trade. After a top-up, the next DCA buy doesn't fire until price hits the trigger, so the scary message lingered even though balance was now fine.

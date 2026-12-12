@@ -4367,6 +4367,18 @@ async def _bot_tick(bot: dict):
                 # blended avg) can sit FAR BELOW the real base cost; using it here would
                 # arm the base and sell it at a REAL LOSS. The real fills are authority.
                 base_avg = _rb_cost / _rb_qty
+            # ANCHOR FIX: when NO sub-bins are currently held, the next sub-bin (C4)
+            # must re-buy relative to the DEEPEST BASE call entry (C{start-1}), NOT a
+            # stale `last_buy_price` left behind by a sub that already closed in profit.
+            # Without this the anchor sits too low and the sub never re-buys after the
+            # previous subs closed — even though price dropped the configured % below the
+            # deepest base call. (When subs ARE held, _dca_anchor_price already anchors
+            # on the deepest held sub, so we only override the no-subs-held case.)
+            if not _hold_subs:
+                _deepest_base = min((f["price"] for f in _bfills
+                                     if f.get("price") and f.get("qty")), default=0.0)
+                if _deepest_base > 0:
+                    next_buy = _deepest_base * (1 - _next_rule_now["drop"] / 100.0)
         except Exception:
             pass
     if base_qty > 1e-9 and base_avg > 0:
