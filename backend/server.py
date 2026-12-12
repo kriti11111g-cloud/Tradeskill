@@ -3985,6 +3985,32 @@ async def _bot_tick(bot: dict):
     mc_count = int(bot.get("margin_call_count", 0) or 0)
     mc_limit = int(bot.get("margin_call_limit", 10) or 10)
     sub_positions = list(bot.get("sub_positions") or [])
+
+    # STALE "insufficient balance" banner self-clear: when a bot is parked on an
+    # insufficient-balance error and the user has SINCE deposited enough to fund the
+    # next order, clear the banner IMMEDIATELY — don't make them wait for the next
+    # DCA trigger to fire (which is what left the scary "deposit or Close position"
+    # message stuck on the card after a top-up).
+    _lte = str(bot.get("last_trade_error", "") or "")
+    if ("nsufficient" in _lte or "deposit" in _lte.lower()) and \
+            await db.hyperliquid_keys.find_one({"user_id": user_id}, {"_id": 1}):
+        try:
+            _hi, _hx, _hm, _ha = await get_user_hyperliquid(user_id)
+            if _ha and _hi:
+                _hst = await run_in_threadpool(_hi.spot_user_state, _ha)
+                _bal = 0.0
+                for _hb in (_hst or {}).get("balances", []):
+                    if _hb.get("coin") in ("USDC", "USDT"):
+                        _bal = float(_hb.get("total", 0) or 0) - float(_hb.get("hold", 0) or 0)
+                        break
+                _next_amt = first_buy * _get_margin_rule(bot, mc_count)["multiplier"]
+                if _bal + 1e-6 >= _next_amt:
+                    await db.bots.update_one(
+                        {"user_id": user_id, "symbol": symbol},
+                        {"$set": {"last_trade_error": ""}})
+                    bot["last_trade_error"] = ""
+        except Exception:
+            pass
     # SELF-HEAL position counter drift: on a REAL exchange, lot-size rounding on
     # each sub sell can slowly shrink the internal `position_qty` counter below the
     # coins we actually still hold (the holding sub-positions). If it drifts to ~0,

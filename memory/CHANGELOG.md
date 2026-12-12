@@ -1,3 +1,11 @@
+## 2026-12-12 — FIX: stale "insufficient balance / next order on hold" banner after deposit
+- Report (user screenshot): after depositing fresh funds (71.01 USDC available), the HYPE/USDT card STILL showed "Next order on hold: Insufficient balance for DCA — please deposit or Close position."
+- ROOT CAUSE: the banner renders `bot.last_trade_error`, which was only cleared on the NEXT successful trade. After a top-up, the next DCA buy doesn't fire until price hits the trigger, so the scary message lingered even though balance was now fine.
+- FIX (server.py `_bot_tick`, near the top): when a bot is parked on a `last_trade_error` containing "insufficient"/"deposit" AND the user has a Hyperliquid account, the tick now re-reads the live HL available USDC/USDT and, if it now covers the next order (first_buy × next call's multiplier), clears `last_trade_error` immediately (within ~10s). Tightly gated — the extra balance read only runs while such an error is present, so ~zero overhead otherwise.
+- Matches both the old prod message and the new guard message (both contain "nsufficient").
+- STATUS: compiles + restarts clean. NOT live-tested against a real HL deposit scenario (can't reproduce in preview). Needs prod deploy + observe that the banner self-clears shortly after a deposit.
+
+
 ## 2026-12-12 — FIX: stale "about to sell / Smart profit lock" banner (price fell out of zone)
 - Report (user screenshot): C6 card showed green banner "Smart trigger ON — target hit · about to sell · Riding peak $744.51 ≈ sells $743.02" while its Live P&L was +$0 (+0.03%) — i.e. price had fallen back to ~$734.8, FAR below the $743.02 sell trigger. C7 (also in profit) showed no banner → looked inconsistent/false.
 - ROOT CAUSE: the "about to sell" flag only checked that a peak was stored (`sub_state=="holding" and peak>0`) — it did NOT check the LIVE price. Once a peak armed on a spike, the banner stayed even after price dropped below the profit floor (where the engine correctly HOLDS to protect profit, not sell). So the banner was stale/misleading.
