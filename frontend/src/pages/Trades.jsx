@@ -358,8 +358,17 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
     const pnl = !hasPnl ? 0 : (curPx - lv.entry_price) * lv.qty;
     const pnlPct = !hasPnl ? 0 : (curPx / lv.entry_price - 1) * 100;
     const up = pnl >= 0;
+    // Is THIS card the next call whose drop% target just got hit? Then the bot is
+    // "processing" — armed and waiting for a buy_in_callback% green bounce before it
+    // buys. (Engine already behaves this way; this only surfaces the state.)
+    const _buyCb = Number(data?.buy_in_callback || 0.25);
+    const _buyTrough = Number(data?.dca_bottom_price || 0);
+    const _buyTrig = Number(data?.dca_recover_trigger_price || 0) || (_buyTrough > 0 ? _buyTrough * (1 + _buyCb / 100) : 0);
+    const isNextArmed = !!data?.dca_armed && _buyTrough > 0 && !lv.filled && lv.level === (mcCount + 1);
+    const borderColFinal = isNextArmed ? "#3b82f6" : borderCol;
+    const dotFinal = isNextArmed ? "#3b82f6" : dot;
     return (
-      <div className="rounded-xl px-3 py-2.5" style={{ ...CARD, border: `1.5px solid ${borderCol}` }} data-testid={`sbm-level-${lv.level}`}>
+      <div className="rounded-xl px-3 py-2.5" style={{ ...CARD, border: `1.5px solid ${borderColFinal}` }} data-testid={`sbm-level-${lv.level}`}>
         {/* header — coin icon + title + status (mirrors trade card) */}
         <div className="flex items-center gap-2.5">
           <CoinIcon symbol={sym} size={34} />
@@ -374,21 +383,38 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
             </div>
             <div className="text-[10px] font-bold uppercase tracking-wide mt-0.5" style={{ color: "var(--text-mute)" }}>
               {botMode === "oneshot" ? "ONE SHOT" : "CYCLE"} ·{" "}
-              <span style={{ color: lv.filled ? (beam ? VIOLET : "var(--good)") : "var(--text-mute)" }}>
-                {lv.sub_state === "flat" ? "WAITING RE-BUY" : lv.filled ? "RUNNING" : "PENDING"}
+              <span style={{ color: isNextArmed ? "#3b82f6" : (lv.filled ? (beam ? VIOLET : "var(--good)") : "var(--text-mute)") }}>
+                {lv.sub_state === "flat" ? "WAITING RE-BUY" : lv.filled ? "RUNNING" : isNextArmed ? "PROCESSING" : "PENDING"}
               </span>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
-            <span className="w-2 h-2 rounded-full" style={{ background: dot }} />
-            <span className="text-[12px] font-black" style={{ color: lv.filled ? "var(--good)" : "var(--text-mute)" }} data-testid={`sbm-live-${lv.level}`}>
-              {lv.filled ? "Live" : "Pending"}
+            <span className="w-2 h-2 rounded-full" style={{ background: dotFinal }} />
+            <span className="text-[12px] font-black" style={{ color: isNextArmed ? "#3b82f6" : (lv.filled ? "var(--good)" : "var(--text-mute)") }} data-testid={`sbm-live-${lv.level}`}>
+              {lv.filled ? "Live" : isNextArmed ? "Processing" : "Pending"}
             </span>
             {lv.filled
               ? <CheckCircle2 size={15} style={{ color: "var(--good)" }} />
-              : <Clock size={15} style={{ color: "var(--text-mute)" }} />}
+              : isNextArmed
+                ? <RefreshCw size={15} className="animate-spin" style={{ color: "#3b82f6" }} />
+                : <Clock size={15} style={{ color: "var(--text-mute)" }} />}
           </div>
         </div>
+
+        {/* READY-TO-BUY note — only on the armed next call's card */}
+        {isNextArmed && (
+          <div className="mt-2 flex items-start gap-1.5 rounded-lg px-2.5 py-2 text-[10.5px] leading-snug"
+            style={{ background: "rgba(59,130,246,0.10)", border: "1px solid rgba(59,130,246,0.35)" }}
+            data-testid={`sbm-buy-armed-${lv.level}`}>
+            <TrendingDown size={13} className="shrink-0 mt-0.5" style={{ color: "#3b82f6" }} />
+            <div className="min-w-0 flex-1">
+              <div className="font-black" style={{ color: "#3b82f6" }}>Ready to buy — drop target hit ✓</div>
+              <div style={{ color: "var(--text-mute)" }}>
+                Waiting for a <span className="font-black" style={{ color: "var(--good)" }}>{fmtNum(_buyCb, 2)}% green bounce</span> — won't buy while price keeps falling. Buys ≈ <span className="font-black tabular-nums" style={{ color: "#3b82f6" }}>{fmtPrice(_buyTrig)}</span>
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* CYCLE / ONE SHOT / SELL NOW — mirrors the main trade card */}
         {(() => {
@@ -616,32 +642,6 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
                 </div>
               </div>
             )}
-
-            {/* ===== READY-TO-BUY banner — mirrors the sell-side profit-lock =====
-                Price hit the next call's drop% target; the bot now waits for a green
-                bounce of buy_in_callback% before buying (never buys while still falling). */}
-            {data?.dca_armed && Number(data?.dca_bottom_price || 0) > 0 && (() => {
-              const trough = Number(data.dca_bottom_price || 0);
-              const buyTrig = Number(data.dca_recover_trigger_price || 0) || trough * (1 + (Number(data.buy_in_callback || 0.25)) / 100);
-              const nextNum = (Number(data.margin_call_count || 0)) + 1;
-              const lbl = nextNum >= subStart ? `C${nextNum}` : (nextNum === 1 ? "Entry" : `C${nextNum}`);
-              return (
-                <div className="mt-2 flex items-start gap-2 rounded-xl px-4 py-3"
-                  style={{ background: "rgba(59,130,246,0.10)", border: "1px solid rgba(59,130,246,0.4)" }}
-                  data-testid="sbm-buy-armed">
-                  <TrendingDown size={16} className="shrink-0 mt-0.5" style={{ color: "#3b82f6" }} />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[13px] font-black" style={{ color: "#3b82f6" }}>Ready to buy — {lbl} drop target hit ✓</div>
-                    <div className="text-[10.5px] font-semibold leading-snug" style={{ color: "var(--text-mute)" }}>
-                      Waiting for a <span className="font-black" style={{ color: "var(--good)" }}>{fmtNum(Number(data.buy_in_callback || 0.25), 2)}% green bounce</span> — won't buy while price keeps falling.
-                    </div>
-                    <div className="mt-1 text-[11px]" style={{ color: "var(--text-mute)" }}>
-                      low <span className="font-black" style={{ color: "var(--ink)" }}>{fmtNum(trough, 2)}</span> → buys ≈ <span className="font-black tabular-nums" style={{ color: "#3b82f6" }}>{fmtNum(buyTrig, 2)}</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })()}
 
             {/* Initial safety orders (calls 1..start-1) — blend into averaged entry */}
             {initialLevels.length > 0 && (
@@ -1052,47 +1052,7 @@ function BotRow({ bot, onDone }) {
       })()}
 
 
-      {isRunning && hasPos && (() => {
-        // BUY-SIDE "ready to buy" banner — mirrors the sell-side profit-lock banner.
-        // When price has dropped to the next call's drop% level the bot does NOT buy
-        // instantly: it tracks the trough and buys only on a green bounce of
-        // buy_in_callback%. Surface that armed state so the user sees "target drop hit —
-        // buying on the green bounce", exactly like the sell side shows the peak.
-        const buyTrough = Number(bot.dca_bottom_price || 0);
-        const mcC = Number(bot.margin_call_count || 0);
-        const mcL = Number(bot.margin_call_limit || 0);
-        const buyCb = Number(bot.buy_in_callback || 0.25);
-        const buyArmed = buyTrough > 0 && mcC < mcL;
-        if (!buyArmed) return null;
-        const buyTrigger = buyTrough * (1 + buyCb / 100);
-        const sbmStart = bot.sub_position_start || 5;
-        const nextNum = mcC + 1;
-        const nextLabel = nextNum >= sbmStart ? `C${nextNum}` : (nextNum === 1 ? "Entry" : `C${nextNum}`);
-        return (
-          <div
-            className="mt-2 flex items-start gap-2 rounded-lg px-2.5 py-2 text-[10.5px] leading-snug"
-            style={{ background: "rgba(59,130,246,0.08)", border: "1px solid rgba(59,130,246,0.3)" }}
-            data-testid={`bot-buy-armed-${bot.symbol}`}
-          >
-            <TrendingDown size={14} className="shrink-0 mt-0.5" style={{ color: "#3b82f6" }} />
-            <div className="min-w-0 flex-1">
-              <div className="font-black" style={{ color: "#3b82f6" }}>
-                Ready to buy — {nextLabel} drop target hit ✓
-              </div>
-              <div style={{ color: "var(--text-mute)" }}>
-                Waiting for a <span className="font-black" style={{ color: "var(--good)" }}>{fmtNum(buyCb, 2)}% green bounce</span> before buying (won't buy while price keeps falling):
-              </div>
-              <div className="mt-1 flex items-center justify-between gap-2">
-                <span style={{ color: "var(--text-mute)" }}>
-                  low <span className="font-black" style={{ color: "var(--ink)" }}>{fmtPrice(buyTrough)}</span> → buys ≈ <span className="font-black tabular-nums" style={{ color: "#3b82f6" }}>{fmtPrice(buyTrigger)}</span>
-                </span>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-
+      {(bot.last_trade_error || bot.stop_reason) && (
         <div
           className="mt-2 rounded-lg px-2.5 py-2 text-[10.5px] font-semibold leading-snug"
           style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.3)", color: "var(--bad)" }}

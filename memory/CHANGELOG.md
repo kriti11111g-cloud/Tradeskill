@@ -1,3 +1,14 @@
+## 2026-12-12 — FIX `)}` leak + MOVE "ready to buy" from main card to per-call SBM card
+- Report (user screenshot): BTC/USDT main card showed a broken "Next order on hold:" banner with a literal `)}` leaking below it. Also: user does NOT want the buy-ready indicator on the MAIN trade card — wants it in the SBM view as the next call's own card showing "Processing" (not "Pending") + the ready-to-buy note inside that card.
+- ROOT CAUSE of `)}`: the earlier main-card buy-banner edit accidentally dropped the error banner's opening conditional `{(bot.last_trade_error || bot.stop_reason) && (`, leaving an orphan `)}` that rendered as text.
+- FIXES (Trades.jsx):
+  1. Restored the error banner's conditional wrapper (kills the `)}` leak).
+  2. REMOVED the buy-armed banner from the main trade card (per user).
+  3. REMOVED the SBM-modal header buy-armed banner.
+  4. Added to LevelCard (per-call): when a card is the NEXT call (`lv.level === margin_call_count + 1`, not filled) and the bot is armed (`dca_armed` + `dca_bottom_price > 0`), it now shows status "PROCESSING" + "Processing" with a spinning icon and a blue "Ready to buy — drop target hit ✓ · waiting for X% green bounce · buys ≈ $Y" note inside the card. Blue accent border. testid `sbm-buy-armed-{level}`.
+- VERIFY: frontend compiles clean (only source-map warnings); DOM has NO stray `)}` (has_stray_brace:False via inner_text). Could not get an authenticated visual (preview test login 401 / route harness issue) — change is additive, guarded, and webpack-valid. Needs prod deploy to see live on a bot that is armed on a base call (Entry→C1/C2/C3). Sub-phase next-call (C4+) shows the per-card note only once that sub card exists.
+
+
 ## 2026-12-12 — FEATURE: "Ready to buy" banner (buy-side mirror of the profit-lock banner)
 - Request (user): just like the sell side shows "target hit — about to sell on a 0.2% red pullback", the BUY side should show a banner when price hits the next call's drop% level: the bot must NOT buy instantly, it should display "ready to buy — waiting for the 0.2% green bounce", so the user knows the drop target was hit and a buy fires on the green signal.
 - Engine already behaves this way (trough tracking + recover_trigger = trough×(1+buy_in_callback%)); this was purely a missing DISPLAY surface. No engine change.
