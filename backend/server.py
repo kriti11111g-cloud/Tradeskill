@@ -2025,7 +2025,10 @@ async def list_bots(user: dict = Depends(get_current_user)):
                     _bf = await _reconstruct_initial_fills(user["id"], r["symbol"], _start)
                     _rc = sum(f["price"] * f["qty"] for f in _bf if f.get("price") and f.get("qty"))
                     _rq = sum(f["qty"] for f in _bf if f.get("price") and f.get("qty"))
-                    if _rc > 0 and _rq > 0 and abs(_rq - base_q) / base_q < 0.05:
+                    if _rc > 0 and _rq > 0:
+                        # Trust the real base fills (Entry..C{start-1}) — same authority
+                        # the engine uses — so the card shows the TRUE base average even
+                        # when the position counter has drifted after many sub trades.
                         r["base_qty"] = _rq
                         r["base_avg"] = _rc / _rq
                     else:
@@ -4266,18 +4269,23 @@ async def _bot_tick(bot: dict):
     # average (otherwise the base could be forced to sell in loss). So the base books its
     # own +TP% regardless of what the sub-bins are doing. Falls back to the stored avg only
     # if the base fills don't reconcile with the held base qty.
-    base_cost = position_qty * avg_price - _sub_cost
+    base_cost = position_qty * avg_price - _sub_cost   # drifted-blended fallback ONLY
+    base_avg = (base_cost / base_qty) if base_qty > 1e-9 else 0.0
     if base_qty > 1e-9:
         try:
             _sub_start = int(bot.get("sub_position_start") or SUB_POSITION_START)
             _bfills = await _reconstruct_initial_fills(user_id, symbol, _sub_start)
             _rb_cost = sum(f["price"] * f["qty"] for f in _bfills if f.get("price") and f.get("qty"))
             _rb_qty = sum(f["qty"] for f in _bfills if f.get("price") and f.get("qty"))
-            if _rb_cost > 0 and _rb_qty > 0 and abs(_rb_qty - base_qty) / base_qty < 0.05:
-                base_cost = _rb_cost
+            if _rb_cost > 0 and _rb_qty > 0:
+                # TRUST the real executed base fills (Entry..C{start-1}) as the base
+                # average — ALWAYS, even when the drifted position counter no longer
+                # reconciles. After many sub buy/sells, position_qty*avg_price (the
+                # blended avg) can sit FAR BELOW the real base cost; using it here would
+                # arm the base and sell it at a REAL LOSS. The real fills are authority.
+                base_avg = _rb_cost / _rb_qty
         except Exception:
             pass
-    base_avg = (base_cost / base_qty) if base_qty > 1e-9 else 0.0
     if base_qty > 1e-9 and base_avg > 0:
         tp_trigger = base_avg * (1 + tp_ratio / 100.0)
         if price >= tp_trigger and price > peak:

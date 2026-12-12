@@ -300,9 +300,13 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
   // engine avg only when the reconstructed fills don't reconcile with the held qty.
   const realInitCost = initFilled.reduce((s, l) => s + l.entry_price * l.qty, 0);
   const realInitPnl = initFilled.reduce((s, l) => s + (curPx - l.entry_price) * l.qty, 0);
-  const initReconOk = realInitCost > 0 && (baseQty <= 1e-9 || Math.abs(initQty - baseQty) / baseQty < 0.03);
+  // TRUST the real reconstructed base fills (Entry..C{start-1}) whenever present — same
+  // authority the engine uses for the base TP. The blended avg (qty×avg) drifts FAR below
+  // the real base cost after many sub trades, which made the header show a fake +profit
+  // while the base calls were actually at a loss. Only fall back to blended if no fills.
+  const initReconOk = realInitCost > 0 && initQty > 0;
   const baseCost = initReconOk ? realInitCost : Math.max(0, qty * avg - _subCost);
-  const baseAvg = baseQty > 1e-9 ? baseCost / baseQty : (initAvg || 0);
+  const baseAvg = initReconOk ? realInitCost / initQty : (baseQty > 1e-9 ? baseCost / baseQty : (initAvg || 0));
   const basePortion = !hasPos ? 0 : (initReconOk ? realInitPnl : baseQty * curPx - baseCost);
   // Sub-bins combined floating P&L (each at its OWN entry) — fully independent of base.
   const subPnlTotal = _subFilled.reduce((s, l) => s + (curPx - l.entry_price) * l.qty, 0);
