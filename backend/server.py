@@ -3504,6 +3504,23 @@ async def _execute_hyperliquid_real(user_id, symbol, side, usdt_amount, quantity
             amount = usdt_amount or 0
             if amount <= 0:
                 raise _TradeError(400, "usdt_amount required for BUY")
+            # GUARD: never place a BUY the balance can't FULLY cover. A partial fill
+            # creates a DUST position (e.g. $8 of a $25 order) that can later NEVER be
+            # sold — Hyperliquid rejects sells below $10. Better to HOLD (insufficient
+            # balance) than to make an unsellable dust lot. Caller marks the bot on-hold.
+            try:
+                _st = await run_in_threadpool(info.spot_user_state, address)
+                _avail = 0.0
+                for _b in (_st or {}).get("balances", []):
+                    if _b.get("coin") in ("USDC", "USDT"):
+                        _avail = float(_b.get("total", 0) or 0) - float(_b.get("hold", 0) or 0)
+                        break
+                if _avail + 1e-6 < amount:
+                    raise _TradeError(400, f"Insufficient balance for DCA — need ${amount:.2f}, have ${_avail:.2f}. Please deposit to continue.")
+            except _TradeError:
+                raise
+            except Exception:
+                pass  # can't read balance → let the exchange decide
             sz = _hl_round_size(amount / px, szd)
             # Hyperliquid enforces a $10 minimum order value. Rounding the size
             # DOWN to the lot step often drops the notional just under $10 (e.g.
