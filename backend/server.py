@@ -4218,15 +4218,14 @@ async def _bot_tick(bot: dict):
                     sp["peak"] = price; sp_peak = price; changed = True  # ride up
                 if sp_peak > 0:
                     pull = sp_peak * (1 - tp_callback / 100.0)
-                    # PROFIT FLOOR — never sell below the intended scalp profit, even
-                    # if a fast drop gaps the price down. Floor = entry + (tp% − callback%)
-                    # (e.g. 1.25% − 0.25% = +1.0% min). If the tick price has already
-                    # fallen BELOW this floor, DON'T sell at a near-breakeven/loss —
-                    # keep HOLDING and wait for the price to climb back into the profit
-                    # zone. Guarantees every scalp books ≥ (tp−callback)% gross, well
-                    # above exchange fees → a sub-bin is NEVER cut in loss.
-                    profit_floor = sp_entry * (1 + max(sp_pct - tp_callback, 0.0) / 100.0)
-                    want_sell = price <= pull and price >= profit_floor
+                    # PROFIT-LOCK on the way down: once TP is armed, sell as soon as
+                    # price pulls back `callback%` from the peak — AS LONG AS it is still
+                    # above this sub's own cost (sp_entry). This LOCKS the profit even on a
+                    # FAST drop (previously, if the price gapped below the +1% floor the
+                    # bot HELD and the profit was missed). It still NEVER sells at a loss:
+                    # if price has fallen to/below cost, we don't sell here — the recycle
+                    # logic takes over. Normal pullbacks still book ≈ (tp−callback)%.
+                    want_sell = price <= pull and price > sp_entry
                     if want_sell and position_qty > 0 and can_sell:
                         try:
                             await _execute_trade(user_id=user_id, symbol=symbol, side="SELL",
@@ -4430,11 +4429,12 @@ async def _bot_tick(bot: dict):
             peak = price
         if peak > 0:
             pullback_trigger = peak * (1 - tp_callback / 100.0)
-            # PROFIT FLOOR for the base too — never sell the base below its intended
-            # profit (base_avg + (tp% − callback%)), even if a fast tick gaps the price
-            # down past the pullback trigger. Below the floor → keep holding & wait.
-            base_floor = base_avg * (1 + max(tp_ratio - tp_callback, 0.0) / 100.0)
-            if price <= pullback_trigger and price >= base_floor and can_sell:
+            # PROFIT-LOCK on the way down (base): once TP is armed, sell the base as soon
+            # as price pulls back `callback%` from the peak — AS LONG AS it is still above
+            # the base average (profit). This locks the base profit even on a FAST drop
+            # instead of holding and missing it. It still NEVER sells at a loss: if price
+            # has fallen to/below base_avg we don't sell here (handled below → disarm/DCA).
+            if price <= pullback_trigger and price > base_avg and can_sell:
                 try:
                     round_num = mc_count + 1
                     # Sell ONLY the base quantity, booked against the base average.

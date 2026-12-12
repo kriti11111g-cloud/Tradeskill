@@ -1,3 +1,14 @@
+## 2026-12-12 — CHANGE: profit-lock on the way down (TP hit → sell on pullback, don't hold into a drop)
+- Request (user): when TP (1.2%) is hit and price then falls, the bot sometimes did NOT sell, so the profit was missed when price kept dropping. User wants: once TP is hit, if price pulls back (0.2%), SELL and lock at least ~1% — never miss the profit; still never sell at a loss.
+- Previous behaviour: sell fired only when `price <= pullback_trigger AND price >= profit_floor` (floor = cost + (tp−callback)%). On a FAST drop that gapped below the floor in one tick, the floor condition blocked the sell → the bot HELD and waited for recovery → profit missed.
+- CHANGE (server.py `_bot_tick`):
+  - SUB sell (line ~4229): `want_sell = price <= pull and price > sp_entry` (was `>= profit_floor`).
+  - BASE sell (line ~4436): `price <= pullback_trigger and price > base_avg` (was `>= base_floor`; removed the base_floor var).
+  - Net: once TP is armed, the bot sells on the callback pullback as long as price is still above its own cost — locking profit even on a fast drop. If price has fallen to/below cost, it does NOT sell here (no loss); the disarm/DCA/recycle logic takes over. Normal pullbacks still book ≈ (tp−callback)% ≈ 1%.
+- Display note: the "about to sell" banner still uses the old profit-floor zone for `trailing` (slightly conservative) — cosmetic only, engine is authoritative.
+- STATUS: compiles + restarts clean. Engine condition change verified by reasoning; needs prod deploy + live observation.
+
+
 ## 2026-12-12 — FEATURE: same "Processing / ready-to-buy" card for SUB-BINS (C5+), not just base
 - Request (user): the per-call "Processing" rule must also apply to sub-bins — e.g. C4 held, price drops the configured drop% below C4 → a NEW C5 card should appear, spin (processing) and show the ready-to-buy popup, then buy on the green bounce. Same loop for every sub.
 - Gap: the SBM breakdown only rendered cards for ACTIVELY-HELD subs; the next (not-yet-bought) sub had no card, so "Processing" couldn't show for C5+.
