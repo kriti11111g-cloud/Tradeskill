@@ -2009,6 +2009,32 @@ async def list_bots(user: dict = Depends(get_current_user)):
                     r["true_held_cost"] = _hc
             except Exception:
                 pass
+            # BASE-ONLY P&L basis for the main card — identical to the SBM modal's
+            # "Base Calls P&L". Uses the REAL reconstructed Entry..C{start-1} fills
+            # (NOT the engine's blended avg_price, which drifts after sub sells). The
+            # frontend shows base_qty × (live − base_avg) so the card == the modal.
+            try:
+                pq = float(r.get("position_qty", 0) or 0)
+                _hsubs = [sp for sp in (r.get("sub_positions") or [])
+                          if str(sp.get("state", "") or "") == "holding" and float(sp.get("qty", 0) or 0) > 0]
+                _sq = sum(float(sp.get("qty", 0) or 0) for sp in _hsubs)
+                _sc = sum(float(sp.get("qty", 0) or 0) * float(sp.get("buy_price", 0) or sp.get("entry0", 0) or 0) for sp in _hsubs)
+                base_q = max(0.0, pq - _sq)
+                if base_q > 1e-9:
+                    _start = int(r.get("sub_position_start") or SUB_POSITION_START)
+                    _bf = await _reconstruct_initial_fills(user["id"], r["symbol"], _start)
+                    _rc = sum(f["price"] * f["qty"] for f in _bf if f.get("price") and f.get("qty"))
+                    _rq = sum(f["qty"] for f in _bf if f.get("price") and f.get("qty"))
+                    if _rc > 0 and _rq > 0 and abs(_rq - base_q) / base_q < 0.05:
+                        r["base_qty"] = _rq
+                        r["base_avg"] = _rc / _rq
+                    else:
+                        _avgp = float(r.get("avg_price", 0) or 0)
+                        _bc = max(0.0, pq * _avgp - _sc)
+                        r["base_qty"] = base_q
+                        r["base_avg"] = (_bc / base_q) if base_q > 1e-9 else _avgp
+            except Exception:
+                pass
     return rows
 
 
