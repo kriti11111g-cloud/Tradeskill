@@ -1064,16 +1064,28 @@ function BotRow({ bot, onDone }) {
       })()}
 
 
-      {(bot.last_trade_error || bot.stop_reason) && (
-        <div
-          className="mt-2 rounded-lg px-2.5 py-2 text-[10.5px] font-semibold leading-snug"
-          style={{ background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.3)", color: "var(--bad)" }}
-          data-testid={`bot-error-banner-${bot.symbol}`}
-        >
-          <span className="font-black">{hasPos ? "Next order on hold: " : "Last order failed: "}</span>
-          {bot.last_trade_error || bot.stop_reason}
-        </div>
-      )}
+      {(bot.last_trade_error || bot.stop_reason) && (() => {
+        const raw = String(bot.last_trade_error || bot.stop_reason || "");
+        const low = raw.toLowerCase();
+        const transient = /(^|\D)429(\D|$)|rate limit|too many request|busy|retry|timed out|timeout/.test(low);
+        // Strip any dumped {headers...} blob + cap length. Defensive: also cleans
+        // legacy raw errors already stored in the DB before the backend clean-up.
+        let msg = raw.split("{")[0].replace(/[\s,(]+$/, "").trim();
+        if (/(^|\D)429(\D|$)|rate limit|too many request/.test(low)) msg = "Exchange busy (rate limit) — retrying automatically";
+        if (msg.length > 140) msg = msg.slice(0, 140) + "…";
+        return (
+          <div
+            className="mt-2 rounded-lg px-2.5 py-2 text-[10.5px] font-semibold leading-snug"
+            style={transient
+              ? { background: "rgba(245,158,11,0.10)", border: "1px solid rgba(245,158,11,0.35)", color: "#b45309" }
+              : { background: "rgba(239,68,68,0.08)", border: "1px solid rgba(239,68,68,0.3)", color: "var(--bad)" }}
+            data-testid={`bot-error-banner-${bot.symbol}`}
+          >
+            <span className="font-black">{transient ? "Retrying: " : (hasPos ? "Next order on hold: " : "Last order failed: ")}</span>
+            {msg}
+          </div>
+        );
+      })()}
 
       <div onClick={(e) => e.stopPropagation()}>
         <ConfirmModal

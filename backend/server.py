@@ -3197,6 +3197,30 @@ class _TradeError(Exception):
         super().__init__(msg)
 
 
+def _hl_clean_error(e) -> str:
+    """Turn a raw Hyperliquid/HTTP exception into a SHORT, human-friendly line.
+    The SDK often raises with the full HTTP tuple + response headers dumped in
+    str(e) (e.g. '(429, None, ...{big headers dict})'). Never surface that raw
+    blob on a card — map the common cases to a clean message instead."""
+    s = str(e or "")
+    low = s.lower()
+    if "429" in s or "rate limit" in low or "too many request" in low:
+        return "Exchange busy (rate limit) — will retry automatically"
+    if "minimum value of 10" in low or "minimum value" in low:
+        return "Order below exchange minimum ($10)"
+    if "insufficient" in low:
+        return "Insufficient balance on Hyperliquid"
+    if "timed out" in low or "timeout" in low:
+        return "Exchange request timed out — will retry"
+    if "connection" in low and "{" in s:
+        return "Exchange connection issue — will retry"
+    # Strip any dumped {headers...} dict so a stray blob never reaches the card.
+    cut = s.split("{")[0].strip().rstrip(",(").strip()
+    cut = cut[:160] if cut else "Exchange request failed — will retry"
+    return cut
+
+
+
 async def _execute_kucoin_real(user_id, symbol, side, usdt_amount, quantity, source, bot, wallet, client, mode, cost_basis=None):
     """KuCoin live spot execution — mirrors the Binance real path, reads fills for avg price/qty."""
     ksym = _kucoin_symbol(symbol)
@@ -3632,8 +3656,9 @@ async def _execute_hyperliquid_real(user_id, symbol, side, usdt_amount, quantity
     except _TradeError:
         raise
     except Exception as e:
-        msg = f"Hyperliquid order failed: {e}"
-        logger.error(f"[hyperliquid trade] {symbol} {side}: {msg}")
+        clean = _hl_clean_error(e)
+        msg = f"Hyperliquid: {clean}"
+        logger.error(f"[hyperliquid trade] {symbol} {side}: {msg} (raw={str(e)[:200]})")
         await db.bots.update_one({"user_id": user_id, "symbol": symbol}, {"$set": {"last_trade_error": msg, "last_error_at": iso(now_utc())}})
         raise _TradeError(400, msg)
 
