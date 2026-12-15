@@ -2695,7 +2695,7 @@ async def price_warmer_loop():
             await _all_tickers_cached(ttl=0.0)  # force refresh
         except Exception as e:
             logger.warning(f"price warmer error: {e}")
-        await asyncio.sleep(25)
+        await asyncio.sleep(3)
 
 
 async def get_user_binance(user_id: str):
@@ -4055,7 +4055,7 @@ async def _bot_tick(bot: dict):
         return
 
     try:
-        price = await fetch_price(symbol)
+        price = await fetch_price_cached(symbol, ttl=3.0)
     except Exception as e:
         logger.warning(f"bot {symbol}: price fetch failed: {e}")
         return
@@ -4680,7 +4680,7 @@ async def bot_engine_loop():
                 await asyncio.gather(*[_tick_guarded(b) for b in running], return_exceptions=True)
         except Exception as e:
             logger.error(f"engine loop error: {e}")
-        await asyncio.sleep(10)
+        await asyncio.sleep(3)
 
 
 @api.get("/bots/{symbol}/events")

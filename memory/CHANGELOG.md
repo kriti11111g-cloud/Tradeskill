@@ -1,3 +1,15 @@
+## 2026-12-15 — PERF: bot engine made ~3x faster (10s → 3s) without raising Binance/429 load
+- Request (user): "bot ko bahut fast karo taaki jo command diya gaya hai proper flow kare".
+- Problem: engine ticked every 10s AND called Binance `fetch_price(symbol)` directly per-bot per-tick, so just lowering the interval would multiply per-bot Binance calls and risk 429s.
+- CHANGES (server.py):
+  1. `_bot_tick`: `fetch_price(symbol)` → `fetch_price_cached(symbol, ttl=3.0)` — reads from the shared warm all-tickers cache (`_TICKER_ALL`) instead of a per-bot Binance round-trip.
+  2. `price_warmer_loop`: refresh interval 25s → 3s (one `/ticker/24hr` all-symbols call per 3s, weight-safe ~well under Binance 6000/min).
+  3. `bot_engine_loop`: tick interval 10s → 3s.
+- VERIFIED (preview logs): after cold start, per-symbol `ticker/price?symbol=…` calls STOP; only the warmer's single `ticker/24hr` remains (~every 3s). So triggers now react in ~3s with LOWER Binance load than before.
+- NOTE: kept at 3s (not 1s) on purpose — order-placement calls on Hyperliquid would start hitting 429 rate-limits below ~3s. 3s is the fast+safe sweet spot for a DCA bot.
+- STATUS: compiles + restarts clean; engine + warmer running. Needs prod deploy.
+
+
 ## 2026-12-15 — FIX: "Insufficient balance" banner stuck after deposit (first-buy case) + latency explained
 - Report (user): first_buy $15, had ~$14, deposited $1 → still shows "Next order on hold: Insufficient balance — needs $15.00, you have $3.84…". Banner never clears after top-up. Also suspects engine latency caused a missed buy (TP 1.2% armed at 1.3%).
 - ROOT CAUSE (stuck banner): a FIRST-buy insufficient-balance error set `status=stopped` (treated as permanent). A stopped bot's tick never runs again, so the self-clear block (which reads the live balance and clears the banner once funded) never fired → banner stuck forever even after deposit.
