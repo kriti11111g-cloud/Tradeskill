@@ -4091,7 +4091,11 @@ async def _bot_tick(bot: dict):
                     if _hb.get("coin") in ("USDC", "USDT"):
                         _bal = float(_hb.get("total", 0) or 0) - float(_hb.get("hold", 0) or 0)
                         break
-                _next_amt = first_buy * _get_margin_rule(bot, mc_count)["multiplier"]
+                # FIRST buy uses exactly first_buy (no multiplier); a DCA/safety order
+                # uses first_buy × this call's multiplier. Match whichever is next so the
+                # banner clears at the right threshold.
+                _next_amt = (first_buy if position_qty <= 0
+                             else first_buy * _get_margin_rule(bot, mc_count)["multiplier"])
                 # Clear only when balance covers the ACTUAL next order amount (same
                 # figure the DCA block below tries to buy). If it still can't fund the
                 # next order, the banner stays — and now shows the exact amount needed.
@@ -4177,10 +4181,13 @@ async def _bot_tick(bot: dict):
             logger.warning(f"bot {symbol}: first buy failed: {e.msg}")
             # Always surface the CURRENT error on the bot card (overwrites stale ones).
             upd = {"last_trade_error": e.msg, "last_error_at": iso(now_utc())}
-            # Permanent errors (pair not available / unsupported on this exchange,
-            # or insufficient balance) → stop the bot so it doesn't retry every 10s.
-            perm = ("Insufficient" in e.msg or "not available" in e.msg
-                    or "not found" in e.msg or "nonsupport" in e.msg)
+            # TRULY permanent errors (pair not available / unsupported) → stop the bot.
+            # Insufficient balance is NOT permanent: the user can deposit. If we STOP the
+            # bot here, its tick never runs again, so the self-clear below never fires and
+            # the "Insufficient balance" banner stays STUCK forever even after a top-up.
+            # So keep it RUNNING on a balance error — it retries each tick and auto-clears
+            # the banner (and buys) the moment the deposit lands.
+            perm = ("not available" in e.msg or "not found" in e.msg or "nonsupport" in e.msg)
             if e.status == 400 and perm:
                 upd.update({"status": "stopped", "stop_reason": e.msg})
             await db.bots.update_one(

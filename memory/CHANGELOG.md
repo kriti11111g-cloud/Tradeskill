@@ -1,3 +1,13 @@
+## 2026-12-15 — FIX: "Insufficient balance" banner stuck after deposit (first-buy case) + latency explained
+- Report (user): first_buy $15, had ~$14, deposited $1 → still shows "Next order on hold: Insufficient balance — needs $15.00, you have $3.84…". Banner never clears after top-up. Also suspects engine latency caused a missed buy (TP 1.2% armed at 1.3%).
+- ROOT CAUSE (stuck banner): a FIRST-buy insufficient-balance error set `status=stopped` (treated as permanent). A stopped bot's tick never runs again, so the self-clear block (which reads the live balance and clears the banner once funded) never fired → banner stuck forever even after deposit.
+- FIX 1 (`_bot_tick` first-buy error handler): insufficient balance is NO LONGER permanent — the bot stays RUNNING, retries each tick, and the self-clear wipes the banner (and the buy fires) the moment the deposit lands. Only pair-not-available / unsupported still stop the bot.
+- FIX 2 (self-clear threshold): `_next_amt` now = `first_buy` when position_qty<=0 (first buy uses exactly the set amount, no multiplier), else `first_buy × multiplier`. So the banner clears at the correct amount.
+- NOTE: bots ALREADY stopped in prod with the stuck banner need a one-time restart (CYCLE) after deploy; new cases auto-recover.
+- LATENCY: engine ticks every 10s (DCA bot, by design — not HFT). This only shifts the observed trigger price by a few seconds (1.2%→1.3%), it does NOT skip buys/sells (profit-lock still books on pullback). ZEC's non-buy was balance, not latency. Interval left at 10s to avoid worsening Hyperliquid 429 rate-limits.
+- STATUS: compiles + restarts clean. Needs prod deploy.
+
+
 ## 2026-12-15 — ZEC deep call (C11) didn't buy — diagnosed + added balance-short visibility
 - Report (user): ZEC fell to ~$604 an hour ago, drop% = 2.2% on every call, but the next sub (C11) did NOT buy. Account was at C9/C10 depth; shallower-depth coins (C4/C5/C6) DID buy. User wants confirmation the bot works on ALL calls C4→C50.
 - DIAGNOSIS (logic is correct): engine next_buy = deepest-held (C10 $632.23) × (1 − 2.2%) = $618.32 — EXACTLY matches the ladder's C11 trigger. Price $604 < $618.32 → trough arms → 0.2% bounce → fires. mc_limit (>18 per ladder) is not the cap; inversion guard passes ($608 < $632). The ONLY gate that stops it is the balance guard in `_execute_hyperliquid_real`: the full $25 couldn't be covered, so the bot SKIPS (never buys a smaller/dust lot — the user's own rule). Deep ladder = more money already deployed = less balance left, which is why C10-depth skipped while C4/C5-depth coins still bought.
