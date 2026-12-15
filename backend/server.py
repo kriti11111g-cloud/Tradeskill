@@ -1681,6 +1681,12 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
     _drop_tgt = _anchor * (1 - drop_at(_next_call) / 100.0) if (_anchor > 0 and drop_at(_next_call) > 0) else 0.0
     _armed_next = (_trough > 0 and mc_count < mc_limit
                    and (_drop_tgt <= 0 or _trough <= _drop_tgt * 1.0005))
+    # If the engine tried to fire the next buy but the wallet couldn't fully cover the
+    # configured amount, it SKIPS (never buys a smaller/dust lot). Surface that reason
+    # on the armed next-call card so the user sees WHY the call hasn't bought — it is a
+    # balance issue, not a logic failure. (Detected from the bot's last trade error.)
+    _err_msg = str(bot.get("last_trade_error", "") or "")
+    _bal_blocked = ("nsufficient" in _err_msg)
 
     def mult_at(i):
         r = cfg[min(i - 1, len(cfg) - 1)]
@@ -1860,9 +1866,10 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
             "qty": 0, "amount_usdt": round(_pamt, 2),
             "tp_pct": round(_ptp, 2),
             "tp_price": round(_buy_trigger * (1 + _ptp / 100.0), 8) if _buy_trigger > 0 else 0,
-            "drop_pct": 0, "cycles": 0, "sub_state": "processing",
+            "drop_pct": 0, "cycles": 0, "sub_state": "blocked" if _bal_blocked else "processing",
             "peak": 0, "trailing": False, "trail_sell_price": 0,
-            "block_reason": "", "armed_buy": True, "buy_trigger": _buy_trigger,
+            "block_reason": _err_msg if _bal_blocked else "", "armed_buy": True,
+            "buy_trigger": _buy_trigger, "balance_blocked": _bal_blocked,
         })
     return out
 

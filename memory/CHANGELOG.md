@@ -1,3 +1,10 @@
+## 2026-12-15 — ZEC deep call (C11) didn't buy — diagnosed + added balance-short visibility
+- Report (user): ZEC fell to ~$604 an hour ago, drop% = 2.2% on every call, but the next sub (C11) did NOT buy. Account was at C9/C10 depth; shallower-depth coins (C4/C5/C6) DID buy. User wants confirmation the bot works on ALL calls C4→C50.
+- DIAGNOSIS (logic is correct): engine next_buy = deepest-held (C10 $632.23) × (1 − 2.2%) = $618.32 — EXACTLY matches the ladder's C11 trigger. Price $604 < $618.32 → trough arms → 0.2% bounce → fires. mc_limit (>18 per ladder) is not the cap; inversion guard passes ($608 < $632). The ONLY gate that stops it is the balance guard in `_execute_hyperliquid_real`: the full $25 couldn't be covered, so the bot SKIPS (never buys a smaller/dust lot — the user's own rule). Deep ladder = more money already deployed = less balance left, which is why C10-depth skipped while C4/C5-depth coins still bought.
+- CHANGE (visibility only — no logic change): `_sub_position_breakdown` now detects an insufficient-balance error on the armed next-call and sets `balance_blocked`/`block_reason` on the pending "Processing" card. Frontend LevelCard shows an amber "Ready to buy — but balance short · needs $X · add funds, buys on next green bounce" instead of the normal blue waiting note. So the user sees WHY a specific call hasn't bought.
+- STATUS: backend + frontend compile clean. Needs prod deploy. When funds are added, the armed call buys automatically on the next bounce (bot stays RUNNING on deep-call balance errors, does not stop).
+
+
 ## 2026-12-13 — FIX: ladder INVERSION — a deeper sub bought ABOVE the sub above it (real loss)
 - Report (user, prod screenshot): C4 was @ $47,750, then C4 recycled DOWN to $47,738 while C5 sat @ $47,750 — so C5 (deeper call) ended up ABOVE C4 (shallower). Deep sub above shallow sub = inverted ladder = guaranteed loss. User: "galat rule ke karan buy kar liya, drop% ne nuksan kiya."
 - ROOT CAUSES (two paths):

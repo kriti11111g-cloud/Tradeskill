@@ -402,17 +402,31 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
 
         {/* READY-TO-BUY note — only on the armed next call's card */}
         {isNextArmed && (
-          <div className="mt-2 flex items-start gap-1.5 rounded-lg px-2.5 py-2 text-[10.5px] leading-snug"
-            style={{ background: "rgba(59,130,246,0.10)", border: "1px solid rgba(59,130,246,0.35)" }}
-            data-testid={`sbm-buy-armed-${lv.level}`}>
-            <TrendingDown size={13} className="shrink-0 mt-0.5" style={{ color: "#3b82f6" }} />
-            <div className="min-w-0 flex-1">
-              <div className="font-black" style={{ color: "#3b82f6" }}>Ready to buy — drop target hit ✓</div>
-              <div style={{ color: "var(--text-mute)" }}>
-                Waiting for a <span className="font-black" style={{ color: "var(--good)" }}>{fmtNum(_buyCb, 2)}% green bounce</span> — won't buy while price keeps falling. Buys ≈ <span className="font-black tabular-nums" style={{ color: "#3b82f6" }}>{fmtPrice(_buyTrig)}</span>
+          lv.balance_blocked ? (
+            <div className="mt-2 flex items-start gap-1.5 rounded-lg px-2.5 py-2 text-[10.5px] leading-snug"
+              style={{ background: "rgba(245,158,11,0.12)", border: "1px solid rgba(245,158,11,0.4)" }}
+              data-testid={`sbm-buy-blocked-${lv.level}`}>
+              <TrendingDown size={13} className="shrink-0 mt-0.5" style={{ color: "#b45309" }} />
+              <div className="min-w-0 flex-1">
+                <div className="font-black" style={{ color: "#b45309" }}>Ready to buy — but balance short</div>
+                <div style={{ color: "var(--text-mute)" }}>
+                  Drop target hit ✓ · This call needs <span className="font-black tabular-nums">${fmtNum(lv.amount_usdt, 2)}</span>. The bot never buys a smaller/dust amount — add funds and it buys on the next <span className="font-black" style={{ color: "var(--good)" }}>{fmtNum(_buyCb, 2)}% green bounce</span>.
+                </div>
               </div>
             </div>
-          </div>
+          ) : (
+            <div className="mt-2 flex items-start gap-1.5 rounded-lg px-2.5 py-2 text-[10.5px] leading-snug"
+              style={{ background: "rgba(59,130,246,0.10)", border: "1px solid rgba(59,130,246,0.35)" }}
+              data-testid={`sbm-buy-armed-${lv.level}`}>
+              <TrendingDown size={13} className="shrink-0 mt-0.5" style={{ color: "#3b82f6" }} />
+              <div className="min-w-0 flex-1">
+                <div className="font-black" style={{ color: "#3b82f6" }}>Ready to buy — drop target hit ✓</div>
+                <div style={{ color: "var(--text-mute)" }}>
+                  Waiting for a <span className="font-black" style={{ color: "var(--good)" }}>{fmtNum(_buyCb, 2)}% green bounce</span> — won't buy while price keeps falling. Buys ≈ <span className="font-black tabular-nums" style={{ color: "#3b82f6" }}>{fmtPrice(_buyTrig)}</span>
+                </div>
+              </div>
+            </div>
+          )
         )}
 
         {/* CYCLE / ONE SHOT / SELL NOW — mirrors the main trade card */}
