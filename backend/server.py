@@ -1662,7 +1662,12 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
     # Surfaced per-card so the NEXT call shows "Processing" + a ready-to-buy note.
     _trough = float(bot.get("dca_bottom_price", 0) or 0)
     _buy_cb = float(bot.get("buy_in_callback", 0.25) or 0.25)
-    _buy_trigger = round(_trough * (1 + _buy_cb / 100.0), 8) if _trough > 0 else 0
+    _cur_px = float(current_price or 0)
+    # Low to bounce off: the engine's tracked trough once it exists, otherwise the LIVE
+    # price (so the card can arm the INSTANT the drop target is hit, before the engine
+    # persists the trough on its next tick).
+    _eff_low = _trough if _trough > 0 else _cur_px
+    _buy_trigger = round(_eff_low * (1 + _buy_cb / 100.0), 8) if _eff_low > 0 else 0
     _next_call = mc_count + 1   # engine's next call number (Entry=0, C1=1, ...)
     _is_hl = str(bot.get("exchange", "") or "") == "hyperliquid"
 
@@ -1679,8 +1684,13 @@ def _sub_position_breakdown(bot: dict, current_price: float = 0.0, initial_fills
                      if float(sp.get("qty", 0) or 0) > 0]
     _anchor = min([e for e in _held_entries if e > 0], default=0.0) or float(bot.get("last_buy_price", 0) or 0)
     _drop_tgt = _anchor * (1 - drop_at(_next_call) / 100.0) if (_anchor > 0 and drop_at(_next_call) > 0) else 0.0
-    _armed_next = (_trough > 0 and mc_count < mc_limit
-                   and (_drop_tgt <= 0 or _trough <= _drop_tgt * 1.0005))
+    # "Drop target hit" = the engine's trough reached it OR the LIVE price is already
+    # at/below it. The live-price arm makes the next-call "Processing" card appear the
+    # moment price crosses the drop target (what the user expects), independent of when
+    # the engine persists dca_bottom_price.
+    _hit_target = ((_trough > 0 and _trough <= _drop_tgt * 1.0005)
+                   or (_cur_px > 0 and _cur_px <= _drop_tgt * 1.0005))
+    _armed_next = (mc_count < mc_limit and _drop_tgt > 0 and _hit_target)
     # If the engine tried to fire the next buy but the wallet couldn't fully cover the
     # configured amount, it SKIPS (never buys a smaller/dust lot). Surface that reason
     # on the armed next-call card so the user sees WHY the call hasn't bought — it is a

@@ -1,3 +1,10 @@
+## 2026-12-15 — FIX: next-call "Processing" card didn't appear even though drop target was hit
+- Report (user, ZEC): price $612, C11 trigger $618.32 (ladder showed "C11 −1.02% below"), so C11's drop target was hit — but the spinning "Processing" card for C11 never appeared in the SBM breakdown.
+- ROOT CAUSE: `_armed_next` (drives the Processing card) required the engine's stored `dca_bottom_price` (trough) to be > 0. If the engine hadn't persisted the trough yet (tick timing, or after a reset-on-buy), the card stayed hidden even though the live price was already below the drop target.
+- FIX (`_sub_position_breakdown`): arm the card from the LIVE price too, not just the stored trough. `_hit_target = trough<=drop_tgt OR current_price<=drop_tgt`; `_buy_trigger` now bounces off `_eff_low = trough or current_price`. So the Processing card appears the instant price crosses the next call's drop target, independent of engine trough persistence. No inversion possible (cur ≤ drop_tgt = deepest×(1−drop%), so buy_trigger stays below the deepest held sub).
+- STATUS: compiles + restarts clean. Needs prod deploy. With balance now funded, C11 will also actually BUY on the next 0.2% green bounce.
+
+
 ## 2026-12-15 — FEATURE: "Re-check now" refresh button on the Sub-Beam card
 - Request (user): add a refresh icon at the top of the SBM card view; if the drop target was hit and a 0.2% green bounce formed but no buy happened (something missed), tapping it should make the bot re-check immediately and catch up. Keep the bot fast/automatic for all calls to C50, any profit count.
 - BACKEND: new `POST /api/bots/{symbol}/retick` — runs exactly one `_bot_tick(bot)` on demand (same engine logic), only when status=running; returns {ok, ran, reason}. 401-protected (verified).
