@@ -1,3 +1,10 @@
+## 2026-12-15 — FEATURE: "Re-check now" refresh button on the Sub-Beam card
+- Request (user): add a refresh icon at the top of the SBM card view; if the drop target was hit and a 0.2% green bounce formed but no buy happened (something missed), tapping it should make the bot re-check immediately and catch up. Keep the bot fast/automatic for all calls to C50, any profit count.
+- BACKEND: new `POST /api/bots/{symbol}/retick` — runs exactly one `_bot_tick(bot)` on demand (same engine logic), only when status=running; returns {ok, ran, reason}. 401-protected (verified).
+- FRONTEND (`SBMModal`): refresh icon (RefreshCw) in the header next to close. Taps → POST retick → toast ("Bot re-checked — caught up on any missed buy/sell" / "Bot is not running") → reloads detail. Spins while busy. testid `sbm-retick`.
+- STATUS: backend compiles + restarts clean, route returns 401 without auth; frontend compiles. Needs prod deploy.
+
+
 ## 2026-12-15 — PERF: bot engine made ~3x faster (10s → 3s) without raising Binance/429 load
 - Request (user): "bot ko bahut fast karo taaki jo command diya gaya hai proper flow kare".
 - Problem: engine ticked every 10s AND called Binance `fetch_price(symbol)` directly per-bot per-tick, so just lowering the interval would multiply per-bot Binance calls and risk 429s.

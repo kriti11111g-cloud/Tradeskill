@@ -2236,6 +2236,27 @@ async def get_bot(symbol: str, user: dict = Depends(get_current_user)):
     return merged
 
 
+@api.post("/bots/{symbol}/retick")
+async def retick_bot(symbol: str, user: dict = Depends(get_current_user)):
+    """Force an IMMEDIATE re-evaluation of this bot — same logic the engine runs every
+    few seconds, but on demand. Lets the user tap 'refresh' on the Sub-Beam card so the
+    bot instantly re-checks its drop/green-bounce/TP rules and buys/sells anything it is
+    due for, without waiting for the next tick. Safe: it runs exactly one tick."""
+    symbol = symbol.upper()
+    row = await db.bots.find_one({"user_id": user["id"], "symbol": symbol}, {"_id": 0})
+    if not row:
+        raise HTTPException(404, "Bot not found")
+    if str(row.get("status", "")) != "running":
+        return {"ok": False, "ran": False, "reason": "Bot is not running"}
+    try:
+        await _bot_tick(row)
+        return {"ok": True, "ran": True}
+    except Exception as e:
+        logger.warning(f"retick {symbol} failed: {e}")
+        return {"ok": False, "ran": False, "reason": str(e)[:160]}
+
+
+
 @api.post("/bots/{symbol}")
 async def upsert_bot(symbol: str, cfg: BotConfigIn, user: dict = Depends(get_current_user)):
     symbol = symbol.upper()

@@ -603,6 +603,27 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
             <div className="font-display font-black text-lg leading-tight" style={{ color: "var(--ink)" }}>Sub-Beam Mode</div>
             <div className="text-[11px] font-bold" style={{ color: "var(--text-mute)" }}>{sym}/USDT · averaging sub-positions</div>
           </div>
+          <button
+            onClick={async () => {
+              if (busy) return;
+              setBusy(true);
+              try {
+                const { data: r } = await api.post(`/bots/${symbol}/retick`);
+                if (r?.ran) toast.success("Bot re-checked — caught up on any missed buy/sell");
+                else toast.message(r?.reason || "Bot is not running");
+              } catch (e) {
+                toast.error(e?.response?.data?.detail || "Could not re-check the bot");
+              }
+              load(true);
+              setTimeout(() => setBusy(false), 600);
+            }}
+            data-testid="sbm-retick"
+            title="Re-check now — if a buy/sell was missed, the bot catches up instantly"
+            className="shrink-0 p-1.5 rounded-lg"
+            style={{ background: "rgba(37,99,235,0.10)" }}
+          >
+            <RefreshCw size={17} className={busy ? "animate-spin" : ""} style={{ color: "#2563EB" }} />
+          </button>
           <button onClick={onClose} data-testid="sbm-close" className="shrink-0 p-1"><X size={20} style={{ color: "var(--text-mute)" }} /></button>
         </div>
 
