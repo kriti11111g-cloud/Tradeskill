@@ -1,3 +1,11 @@
+## 2026-12-15 — FIX: one account's bot silently stopped buying (swallowed tick crash)
+- Report (user): one account's ZEC bot hasn't bought since yesterday despite $1000+ balance, RUNNING status, and many 4% up/down swings. A DIFFERENT account with the SAME config/rules buys fine → account/state-specific, not a rule bug.
+- ROOT CAUSE (via troubleshoot_agent RCA): `bot_engine_loop` runs `asyncio.gather(..., return_exceptions=True)` and never inspects results — ANY exception inside `_bot_tick` was swallowed with NO log. If one bot's `sub_positions` had a malformed numeric field (e.g. "" or a string in qty/tp_pct/buy_price), the sub-block (which runs BEFORE the DCA buy block) threw every tick → that single bot silently never ticked → no buys, while clean-data bots kept working.
+- FIX 1 (`_bot_tick`): sanitize every sub numeric field (qty, buy_price, entry0, amount, tp_pct, tp_price, peak, ceiling, reentry_low, cycles) up front via `_safe_f` → a bad document value can no longer crash the tick.
+- FIX 2 (`_tick_guarded`): wrap `_bot_tick` in try/except — log the crash with symbol+user+traceback, and surface "Engine error: ..." on the bot card. Tick failures are no longer invisible.
+- STATUS: compiles + restarts clean, health 200. Needs prod deploy. After deploy the stuck bot resumes; any future crash now shows its exact error on the card/log.
+
+
 ## 2026-12-15 — FIX: next-call "Processing" card didn't appear even though drop target was hit
 - Report (user, ZEC): price $612, C11 trigger $618.32 (ladder showed "C11 −1.02% below"), so C11's drop target was hit — but the spinning "Processing" card for C11 never appeared in the SBM breakdown.
 - ROOT CAUSE: `_armed_next` (drives the Processing card) required the engine's stored `dca_bottom_price` (trough) to be > 0. If the engine hadn't persisted the trough yet (tick timing, or after a reset-on-buy), the card stayed hidden even though the live price was already below the drop target.

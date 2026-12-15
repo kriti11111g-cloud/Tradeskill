@@ -4101,6 +4101,26 @@ async def _bot_tick(bot: dict):
     mc_count = int(bot.get("margin_call_count", 0) or 0)
     mc_limit = int(bot.get("margin_call_limit", 10) or 10)
     sub_positions = list(bot.get("sub_positions") or [])
+    # SANITIZE sub fields up front: one malformed value (e.g. "" or a string left by a
+    # bad write) in qty/buy_price/entry0/tp_pct/amount/peak/ceiling/reentry_low would
+    # otherwise throw inside the sub block (which runs BEFORE the DCA buy) and silently
+    # kill THIS bot's tick every cycle — so it stops buying while other bots keep going.
+    # Coerce each numeric field safely so a bad document can never freeze the engine.
+    def _safe_f(v, d=0.0):
+        try:
+            if v is None or v == "":
+                return d
+            return float(v)
+        except (TypeError, ValueError):
+            return d
+    for _sp in sub_positions:
+        if not isinstance(_sp, dict):
+            continue
+        for _k in ("qty", "buy_price", "entry0", "amount", "tp_pct", "tp_price",
+                   "peak", "ceiling", "reentry_low", "cycles"):
+            if _k in _sp:
+                _sp[_k] = _safe_f(_sp.get(_k), 0.0)
+    bot["sub_positions"] = sub_positions
 
     # STALE "insufficient balance" banner self-clear: when a bot is parked on an
     # insufficient-balance error and the user has SINCE deposited enough to fund the
@@ -4699,7 +4719,26 @@ _TICK_SEM = asyncio.Semaphore(int(os.environ.get("BOT_TICK_CONCURRENCY", "20")))
 
 async def _tick_guarded(b):
     async with _TICK_SEM:
-        await _bot_tick(b)
+        try:
+            await _bot_tick(b)
+        except Exception as e:
+            # CRITICAL: the engine loop uses gather(return_exceptions=True), which
+            # SWALLOWS tick errors silently. One malformed field in ONE bot's document
+            # (e.g. a bad sub_positions entry) would otherwise kill that bot's tick on
+            # every cycle with NO log — so it stops buying while every other bot keeps
+            # working. Log it here with the bot identity so the cause is visible, and
+            # surface it on the card instead of failing invisibly.
+            import traceback
+            logger.error(
+                f"bot tick CRASHED for {b.get('symbol')} (user {b.get('user_id')}): "
+                f"{type(e).__name__}: {e}\n{traceback.format_exc()}")
+            try:
+                await db.bots.update_one(
+                    {"user_id": b.get("user_id"), "symbol": b.get("symbol")},
+                    {"$set": {"last_trade_error": f"Engine error: {type(e).__name__}: {str(e)[:140]}",
+                              "last_error_at": iso(now_utc())}})
+            except Exception:
+                pass
 
 
 async def bot_engine_loop():
