@@ -89,6 +89,7 @@ export default function TradeSettings() {
   });
   const [saving, setSaving] = useState(false);
   const [toggling, setToggling] = useState(false);
+  const [showStopConfirm, setShowStopConfirm] = useState(false);
   const [connected, setConnected] = useState(() => {
     try { const v = localStorage.getItem("tgx_connected"); return v === null ? null : v === "true"; } catch { return null; }
   }); // exchange bound? null=loading
@@ -195,7 +196,7 @@ export default function TradeSettings() {
     </div>
   );
 
-  const toggleBot = async () => {
+  const performToggle = async () => {
     const running = bot.status === "running";
     if (!running && connected === false) {
       toast.error("Please connect an exchange first");
@@ -211,6 +212,14 @@ export default function TradeSettings() {
       else toast.success("Bot started");
     } catch (err) { toast.error(formatApiError(err)); }
     finally { setToggling(false); }
+  };
+
+  const toggleBot = () => {
+    const running = bot.status === "running";
+    // Stopping a LIVE bot is destructive — ask for an explicit Yes/No confirmation first.
+    // Starting / arming / disarming proceed directly.
+    if (running && !upcoming) { setShowStopConfirm(true); return; }
+    performToggle();
   };
 
   const UpdateBtn = ({ goBack }) => {
@@ -241,6 +250,38 @@ export default function TradeSettings() {
           {needsExchange ? <Link2 size={20} /> : running ? <Square size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}
           {toggling ? "Please wait..." : needsExchange ? "Connect Exchange to Start" : running ? (upcoming ? "Disarm Bot" : "Stop") : startLabel}
         </button>
+        {showStopConfirm && (
+          <div className="fixed inset-0 z-[100] flex items-center justify-center p-5"
+            style={{ background: "rgba(0,0,0,0.55)", backdropFilter: "blur(2px)" }}
+            onClick={() => setShowStopConfirm(false)} data-testid="ts-stop-confirm-overlay">
+            <div className="w-full max-w-sm rounded-2xl p-5"
+              style={{ background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "0 20px 60px rgba(0,0,0,0.35)" }}
+              onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-center gap-2.5 mb-2">
+                <div className="w-9 h-9 rounded-full flex items-center justify-center shrink-0"
+                  style={{ background: "rgba(239,68,68,0.12)" }}>
+                  <Square size={18} fill="#DC2626" style={{ color: "#DC2626" }} />
+                </div>
+                <div className="font-display font-black text-lg" style={{ color: "var(--ink)" }}>Stop this bot?</div>
+              </div>
+              <div className="text-[13px] font-semibold leading-snug mb-4" style={{ color: "var(--text-mute)" }}>
+                Are you sure you want to stop the <span className="font-black" style={{ color: "var(--ink)" }}>{sym}/USDT</span> bot? It will stop placing any new buy or sell orders until you start it again. Your open positions are NOT sold.
+              </div>
+              <div className="flex gap-3">
+                <button onClick={() => setShowStopConfirm(false)} data-testid="ts-stop-cancel"
+                  className="flex-1 font-display font-black text-base rounded-xl py-3 select-none"
+                  style={{ background: "var(--surface-3)", border: "1px solid var(--border)", color: "var(--ink)", touchAction: "manipulation" }}>
+                  No, keep running
+                </button>
+                <button onClick={() => { setShowStopConfirm(false); performToggle(); }} data-testid="ts-stop-confirm-yes"
+                  className="flex-1 text-white font-display font-black text-base rounded-xl py-3 select-none"
+                  style={{ background: "linear-gradient(90deg, #EF4444 0%, #DC2626 100%)", touchAction: "manipulation" }}>
+                  Yes, stop
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </>
     );
   };

@@ -4129,6 +4129,25 @@ async def _bot_tick(bot: dict):
     # message stuck on the card after a top-up).
     _lte = str(bot.get("last_trade_error", "") or "")
     _lsr = str(bot.get("stop_reason", "") or "")
+    # STALE TRANSIENT error self-clear: rate-limit / busy / timeout / engine errors are
+    # MOMENTARY. They get set on a failed attempt, but nothing clears them on a healthy
+    # tick — so the "Retrying: Exchange busy (rate limit)" banner can sit for DAYS even
+    # after the limit lifts and trades resume. Auto-expire it once it's older than 45s
+    # (the rate limit has long passed by then); if it's still happening, the next failed
+    # attempt simply re-sets it.
+    if any(k in _lte.lower() for k in
+           ("rate limit", "busy", "retrying", "timed out", "timeout", "engine error", "429")):
+        _age = 1e9
+        try:
+            _eat = bot.get("last_error_at")
+            if _eat:
+                _age = (now_utc() - datetime.fromisoformat(str(_eat))).total_seconds()
+        except Exception:
+            _age = 1e9
+        if _age > 45:
+            await db.bots.update_one({"user_id": user_id, "symbol": symbol},
+                                     {"$set": {"last_trade_error": ""}})
+            bot["last_trade_error"] = ""; _lte = ""
     _has_bal_err = any(("nsufficient" in _s or "deposit" in _s.lower())
                        for _s in (_lte, _lsr))
     if _has_bal_err and \

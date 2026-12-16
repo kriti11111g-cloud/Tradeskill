@@ -1,3 +1,10 @@
+## 2026-12-16 — FIX: "Retrying: Exchange busy (rate limit)" banner stuck for 2 days
+- Report (user): the transient rate-limit banner has shown continuously for 2 days on NEAR even though trades resumed (18 buys / 10 sells) and balance is fine (420.84 USDC). It should clear once the limit lifts.
+- ROOT CAUSE: `last_trade_error` holding a transient 429/busy message was only cleared on a FIRST-buy success. Established bots only do sub buys/sells (which didn't clear it), and there was no time-based expiry — so a momentary rate-limit error sat forever.
+- FIX (`_bot_tick`, top): transient errors (rate limit / busy / retrying / timeout / engine error / 429) now auto-expire once `last_error_at` is older than 45s. If the limit is still active, the next failed attempt re-sets it; once it stops, the banner clears within 45s. Runs every tick, before the insufficient-balance self-clear.
+- STATUS: compiles + restarts clean, health 200. Needs prod deploy; the currently-stuck banner clears ~45s after deploy (its last_error_at is already old).
+
+
 ## 2026-12-16 — FIX: ladder inversion STILL happening after deploy — re-buy used entry0 not current price
 - Report (user, NEAR, prod): C4 $2.2652, C5 $2.2731 (C5 deeper but ABOVE C4), C6 $2.2185. Values change over time → active recycling keeps re-inverting even after the earlier inversion-guard deploy.
 - ROOT CAUSE: in the sub re-buy block, `_upper_entry` (and `_lower_entry`) were computed from the neighbour's `entry0` (ORIGINAL entry) via `float(_o.get("entry0") or _o.get("buy_price"))`. When the upper call (C4) recycled DOWN, its `entry0` stayed high ($2.30) while its current `buy_price` dropped ($2.2652). `_below_upper = price < entry0` then passed for C5 at $2.2731 even though that is ABOVE C4's CURRENT entry → inversion. entry0-based guard was too loose.
