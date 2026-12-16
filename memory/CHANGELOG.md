@@ -1,3 +1,11 @@
+## 2026-12-16 — FIX: ladder inversion STILL happening after deploy — re-buy used entry0 not current price
+- Report (user, NEAR, prod): C4 $2.2652, C5 $2.2731 (C5 deeper but ABOVE C4), C6 $2.2185. Values change over time → active recycling keeps re-inverting even after the earlier inversion-guard deploy.
+- ROOT CAUSE: in the sub re-buy block, `_upper_entry` (and `_lower_entry`) were computed from the neighbour's `entry0` (ORIGINAL entry) via `float(_o.get("entry0") or _o.get("buy_price"))`. When the upper call (C4) recycled DOWN, its `entry0` stayed high ($2.30) while its current `buy_price` dropped ($2.2652). `_below_upper = price < entry0` then passed for C5 at $2.2731 even though that is ABOVE C4's CURRENT entry → inversion. entry0-based guard was too loose.
+- FIX (`_bot_tick` sub block): added `_eff_entry(_o)` = the neighbour's CURRENT `buy_price` when it is state=="holding" with qty>0, else its `entry0`. Both `_upper_entry` and `_lower_entry` now use it. So a re-buy must sit strictly below where the call above is holding RIGHT NOW, and strictly above where the call below is holding now — inversion is impossible on any recycle, either direction. Matches the rule: each call drop% below the upper call's current entry, regardless of profit count. New-sub path already used current min-held via `_dca_anchor_price`, so unchanged.
+- NOTE: existing inverted subs won't auto-repair — they sell at their own TP or can be closed manually.
+- STATUS: compiles + restarts clean, health 200. Needs prod deploy.
+
+
 ## 2026-12-15 — FIX: one account's bot silently stopped buying (swallowed tick crash)
 - Report (user): one account's ZEC bot hasn't bought since yesterday despite $1000+ balance, RUNNING status, and many 4% up/down swings. A DIFFERENT account with the SAME config/rules buys fine → account/state-specific, not a rule bug.
 - ROOT CAUSE (via troubleshoot_agent RCA): `bot_engine_loop` runs `asyncio.gather(..., return_exceptions=True)` and never inspects results — ANY exception inside `_bot_tick` was swallowed with NO log. If one bot's `sub_positions` had a malformed numeric field (e.g. "" or a string in qty/tp_pct/buy_price), the sub-block (which runs BEFORE the DCA buy block) threw every tick → that single bot silently never ticked → no buys, while clean-data bots kept working.

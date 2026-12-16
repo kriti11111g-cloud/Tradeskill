@@ -4277,6 +4277,15 @@ async def _bot_tick(bot: dict):
         remaining = []
         changed = False
         acted = False
+        def _eff_entry(_o):
+            # The call's CURRENT holding price if it holds right now, else its original
+            # band-top entry. Used for neighbour-inversion checks: a sub must stay below
+            # where the call ABOVE is holding RIGHT NOW (not its stale original entry0) —
+            # otherwise, after the upper call recycles DOWN, the lower call could re-buy
+            # above it and invert the ladder (the C5-above-C4 bug).
+            if _o.get("state") == "holding" and float(_o.get("qty", 0) or 0) > 0:
+                return float(_o.get("buy_price") or _o.get("entry0") or 0)
+            return float(_o.get("entry0") or _o.get("buy_price") or 0)
         for sp in sub_positions:
             sp_call = int(sp.get("call", 0) or 0)
             sp_pct = float(sp.get("tp_pct") or (_sub_tps[sp_call - 1] if 0 < sp_call <= len(_sub_tps) else tp_ratio))
@@ -4407,7 +4416,7 @@ async def _bot_tick(bot: dict):
                 _upper_entry = 0.0
                 for _o in sub_positions:
                     if int(_o.get("call", 0) or 0) == sp_call - 1:
-                        _upper_entry = float(_o.get("entry0") or _o.get("buy_price") or 0)
+                        _upper_entry = _eff_entry(_o)
                         break
                 if _upper_entry <= 0:
                     _upper_entry = sp_ceiling          # stored band top (fallback)
@@ -4421,7 +4430,7 @@ async def _bot_tick(bot: dict):
                 _lower_entry = 0.0
                 for _o in sub_positions:
                     if int(_o.get("call", 0) or 0) > sp_call:
-                        _oe = float(_o.get("entry0") or _o.get("buy_price") or 0)
+                        _oe = _eff_entry(_o)
                         if _oe > _lower_entry:
                             _lower_entry = _oe
                 # ABSOLUTE (no escape): an UPPER sub may NEVER re-buy at/below a HELD
