@@ -1,3 +1,12 @@
+## 2026-12-16 — FIX+PERF: dead SBM action buttons wired + faster trade actions (smoothness pass)
+- Report (user): manual SELL on the trade card doesn't take action, spinner just spins; wants instant action end-to-end.
+- CRITICAL BUG FOUND: in Trades.jsx SBM LevelCard, the SELL NOW / CYCLE / ONE SHOT buttons all had empty `onClick={() => {}}` — they did NOTHING. That is why manual sell never acted.
+- FIXES (Trades.jsx): SELL NOW → `sellSub(lv.real_call)` (level dict uses `real_call`, not `call`); CYCLE → `switchMode("cycle")`; ONE SHOT → `switchMode("oneshot")`. sellSub now also optimistically drops the sold card from `sub_positions_detail` instantly, then background-refreshes.
+- PERF (server.py Hyperliquid order path `_execute_hyperliquid_real` / `get_user_hyperliquid`): (1) SELL no longer calls `_hl_price`/all_mids (unneeded for a market sell) — one less round-trip; (2) BUY price fetch moved into `run_in_threadpool` so the blocking SDK call never freezes the event loop; (3) reuse cached public `_hl_public_info(net)` instead of constructing a new Info per trade (avoids meta re-fetch).
+- Verified: frontend compiles (warnings only), backend health 200, login page loads clean+fast. Could NOT live-test a real SELL in preview (admin account has no held subs, no HL keys) — user to verify on prod.
+- STATUS: needs prod deploy.
+
+
 ## 2026-12-16 — PERF: market price/stats endpoints served from warm cache (UI smoothness)
 - Report (user): app feels slow again, wants everything fast/smooth.
 - Finding: `/market/stats/{symbol}` and `/market/ticker/{symbol}` did a fresh Binance round-trip on every call (~0.8s each) — these are on the UI hot path (Live Position page, price displays), so every screen waited ~0.8s on Binance. (Preview DB: 68 bots, 1 running; API `/bots` already fast at 0.26s.)
