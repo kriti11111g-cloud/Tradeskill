@@ -5566,6 +5566,15 @@ async def root():
     return {"app": "Trade Skill", "status": "ok"}
 
 
+# Build marker — bump on each significant backend change so production deploy can be
+# verified objectively: curl https://tradeskill.in/api/version and compare to preview.
+APP_BUILD = "2026-12-17-inversion-belowAllUppers-v3"
+
+@api.get("/version")
+async def version():
+    return {"build": APP_BUILD}
+
+
 # ==== Rank endpoints ====
 @api.get("/ranks/config")
 async def ranks_config():

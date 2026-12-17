@@ -1,3 +1,11 @@
+## 2026-12-17 — DIAGNOSIS: production (tradeskill.in) is NOT running the latest code + added /api/version marker
+- Recurring report: inversions (e.g. SOL C6 $57.0970 above C5 $57.0560 at ~0.07% drop) keep appearing on prod despite repeated inversion fixes.
+- EVIDENCE (curled prod directly): `/api/bots/.../retick` → 401 (exists, so an OLD deploy happened), but `/api/market/stats/SOLUSDT` → 0.69s (the cache fix makes it ~0.1s, so NOT deployed) and `/api/version` → 404. Conclusion: prod is running code from BEFORE the latest fixes — the `_eff_entry` + `_below_all_uppers` inversion guards are NOT live, which fully explains the persisting inversions.
+- ADDED: `APP_BUILD = "2026-12-17-inversion-belowAllUppers-v3"` + `GET /api/version` so deploy can be verified objectively (curl prod /api/version and compare to preview). Preview returns v3; prod returns 404 until deployed.
+- ACTION FOR USER: deploy requires BOTH (1) "Save to GitHub" in Emergent (push preview→repo) and (2) on VPS `git pull && yarn build && systemctl restart tradeskill-backend && nginx reload`. Skipping step 1 means git pull fetches nothing new — likely why fixes never reached prod. Verify with `curl https://tradeskill.in/api/version` → must show v3.
+- STATUS: version endpoint compiles + restarts clean (preview shows v3).
+
+
 ## 2026-12-17 — FIX: re-buy inversion gap — immediate-neighbour fallback to stale ceiling
 - Report (user): a deeper sub booked profit twice, then RE-BOUGHT above its upper call (prod ZEC: C13 $649.39, C14 $660.15 — C14 above C13). Active recycling, not legacy.
 - ROOT CAUSE: the sub re-buy guard computed `_below_upper` only from the IMMEDIATE upper call (`call == sp_call-1`). When that call was flat/sold/absent from sub_positions at that tick, `_upper_entry` fell back to the sub's stored `ceiling` (a stale, higher band-top) — so `_below_upper` passed even though the price was above a shallower held sub → inversion despite the earlier `_eff_entry` fix.
