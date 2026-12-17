@@ -339,7 +339,12 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
       const { data: r } = await api.post(`/bots/${symbol}/sub/${callNum}/sell-now`);
       const p = r.profit || 0;
       toast.success(`Sub-Position ${callNum} sold · P&L ${p >= 0 ? "+" : ""}$${fmtNum(p, 2)}`, { id: tid });
-      load();
+      // Optimistic: drop the sold card from the view INSTANTLY so the UI reacts
+      // immediately; the authoritative refresh then runs in the background.
+      setData((d) => d && Array.isArray(d.sub_positions_detail)
+        ? { ...d, sub_positions_detail: d.sub_positions_detail.filter((l) => Number(l.real_call) !== Number(callNum)) }
+        : d);
+      load(true);
     } catch (e) {
       toast.error(e?.response?.data?.detail || "Sell failed", { id: tid });
     } finally { setBusy(false); }
@@ -435,7 +440,7 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
           return (
             <div className="grid grid-cols-3 gap-1.5 mt-2.5">
               <button
-                onClick={() => {}}
+                onClick={() => switchMode("cycle")}
                 disabled={busy}
                 className="rounded-lg py-1.5 px-1 flex items-center justify-center gap-1 select-none"
                 style={botMode === "cycle" ? { background: GRAD, color: "#fff" } : { background: "var(--surface)", border: "1px solid var(--border)", color: "var(--ink)" }}
@@ -445,7 +450,7 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
                 <span className="text-[10px] font-black tracking-wide">CYCLE</span>
               </button>
               <button
-                onClick={() => {}}
+                onClick={() => switchMode("oneshot")}
                 disabled={busy}
                 className="rounded-lg py-1.5 px-1 flex items-center justify-center gap-1 select-none"
                 style={botMode === "oneshot" ? { background: GRAD, color: "#fff" } : { background: "var(--surface)", border: "1px solid var(--border)", color: "var(--ink)" }}
@@ -455,7 +460,7 @@ function SBMModal({ open, symbol, sym, livePrice = 0, onClose }) {
                 <span className="text-[10px] font-black tracking-wide">ONE SHOT</span>
               </button>
               <button
-                onClick={() => {}}
+                onClick={() => canSell && sellSub(lv.real_call)}
                 disabled={busy || !canSell}
                 className="rounded-lg py-1.5 px-1 flex items-center justify-center gap-1 select-none"
                 style={{ background: "var(--surface)", border: "1px solid var(--ink)", color: "var(--ink)", opacity: canSell ? 1 : 0.45 }}

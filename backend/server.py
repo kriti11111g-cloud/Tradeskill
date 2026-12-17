@@ -3626,7 +3626,7 @@ async def get_user_hyperliquid(user_id: str):
         raise HTTPException(500, "Failed to load Hyperliquid credentials")
     address = row["account_address"]
     wallet = _EthAccount.from_key(agent_key)
-    info = _HLInfo(_HL_URLS[net], skip_ws=True)
+    info = _hl_public_info(net)  # reuse cached public Info — avoids a meta re-fetch per trade
     exchange = _HLExchange(wallet, base_url=_HL_URLS[net], account_address=address)
     return info, exchange, mode, address
 
@@ -3638,10 +3638,12 @@ async def _execute_hyperliquid_real(user_id, symbol, side, usdt_amount, quantity
     coin, szd = pair["coin"], pair["sz_decimals"]
     base = pair["base"]
     try:
-        px = _hl_price(net, symbol)
-        if px <= 0:
-            raise _TradeError(400, "Hyperliquid price unavailable for this pair")
         if side == "BUY":
+            # Price is only needed to size a BUY. Fetch it in a threadpool so the
+            # blocking SDK network call never freezes the whole backend event loop.
+            px = await run_in_threadpool(_hl_price, net, symbol)
+            if px <= 0:
+                raise _TradeError(400, "Hyperliquid price unavailable for this pair")
             amount = usdt_amount or 0
             if amount <= 0:
                 raise _TradeError(400, "usdt_amount required for BUY")
