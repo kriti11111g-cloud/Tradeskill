@@ -1109,6 +1109,11 @@ async def hyperliquid_account(user: dict = Depends(get_current_user)):
 @api.get("/market/ticker/{symbol}")
 async def ticker(symbol: str):
     symbol = symbol.upper()
+    # Serve from the shared warm ticker cache (refreshed every few seconds by the price
+    # warmer) so the UI gets an instant price with no per-request Binance round-trip.
+    row = (await _all_tickers_cached()).get(symbol)
+    if row and row.get("lastPrice"):
+        return {"symbol": symbol, "price": row["lastPrice"]}
     async with httpx.AsyncClient(timeout=10) as c:
         r = await c.get(f"{BINANCE_PUBLIC}/api/v3/ticker/price", params={"symbol": symbol})
         if r.status_code != 200:
@@ -1119,6 +1124,11 @@ async def ticker(symbol: str):
 @api.get("/market/stats/{symbol}")
 async def stats(symbol: str):
     symbol = symbol.upper()
+    # Serve the full 24hr stats from the warm cache (same shape Binance returns) so the
+    # Live Position page loads instantly instead of waiting ~0.8s on a Binance call.
+    row = (await _all_tickers_cached()).get(symbol)
+    if row:
+        return row
     async with httpx.AsyncClient(timeout=10) as c:
         r = await c.get(f"{BINANCE_PUBLIC}/api/v3/ticker/24hr", params={"symbol": symbol})
         if r.status_code != 200:

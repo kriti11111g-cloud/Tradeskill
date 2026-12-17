@@ -1,3 +1,11 @@
+## 2026-12-16 — PERF: market price/stats endpoints served from warm cache (UI smoothness)
+- Report (user): app feels slow again, wants everything fast/smooth.
+- Finding: `/market/stats/{symbol}` and `/market/ticker/{symbol}` did a fresh Binance round-trip on every call (~0.8s each) — these are on the UI hot path (Live Position page, price displays), so every screen waited ~0.8s on Binance. (Preview DB: 68 bots, 1 running; API `/bots` already fast at 0.26s.)
+- FIX (server.py): both endpoints now serve from the shared `_TICKER_ALL` warm cache (refreshed every ~3s by price_warmer_loop), with a direct Binance fetch only as fallback when a symbol isn't cached. Measured: /market/stats 0.80s → 0.12s, /market/ticker ~0.8s → 0.15s. Also REDUCES backend Binance load (no per-request calls).
+- Engine stays at 3s; websocket live price unchanged; polling intervals unchanged (TradingPair 8s, Trades 30s).
+- STATUS: compiles + restarts clean, timings verified. Needs prod deploy. Step 1 of perf pass; further per-screen optimization on request.
+
+
 ## 2026-12-16 — FIX: "Retrying: Exchange busy (rate limit)" banner stuck for 2 days
 - Report (user): the transient rate-limit banner has shown continuously for 2 days on NEAR even though trades resumed (18 buys / 10 sells) and balance is fine (420.84 USDC). It should clear once the limit lifts.
 - ROOT CAUSE: `last_trade_error` holding a transient 429/busy message was only cleared on a FIRST-buy success. Established bots only do sub buys/sells (which didn't clear it), and there was no time-based expiry — so a momentary rate-limit error sat forever.
