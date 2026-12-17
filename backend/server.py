@@ -4480,8 +4480,19 @@ async def _bot_tick(bot: dict):
                 _dropped_enough = (_rebuy_level <= 0) or (r_low <= _rebuy_level)
                 # Never re-buy at/above the upper call's entry (or the base) either.
                 _below_upper = (_upper_entry <= 0) or (price < _upper_entry)
-                if (r_low > 0 and price >= rebound and _below_upper and _above_lower
-                        and _below_base and _dropped_enough):
+                # ROBUST inversion guard (independent of whether the IMMEDIATE neighbour
+                # sp_call-1 is currently held/present): the re-buy price must be strictly
+                # BELOW the current entry of EVERY held sub shallower than this one. This
+                # closes the gap where the immediate upper call was flat/sold/missing and
+                # `_upper_entry` fell back to a stale `ceiling`, letting this sub recycle
+                # too high and invert the ladder even after booking profit.
+                _uppers_held = [_eff_entry(_o) for _o in sub_positions
+                                if int(_o.get("call", 0) or 0) < sp_call
+                                and str(_o.get("state", "")) == "holding"
+                                and float(_o.get("qty", 0) or 0) > 0 and _eff_entry(_o) > 0]
+                _below_all_uppers = (not _uppers_held) or (price < min(_uppers_held))
+                if (r_low > 0 and price >= rebound and _below_upper and _below_all_uppers
+                        and _above_lower and _below_base and _dropped_enough):
                     # Re-buy uses the CURRENT config amount (first_buy × this call's
                     # multiplier), NOT the amount stored when the sub was first opened.
                     # So if the user lowered first-buy / margin $ (e.g. 50 → 20) while

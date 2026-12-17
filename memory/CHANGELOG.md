@@ -1,3 +1,11 @@
+## 2026-12-17 — FIX: re-buy inversion gap — immediate-neighbour fallback to stale ceiling
+- Report (user): a deeper sub booked profit twice, then RE-BOUGHT above its upper call (prod ZEC: C13 $649.39, C14 $660.15 — C14 above C13). Active recycling, not legacy.
+- ROOT CAUSE: the sub re-buy guard computed `_below_upper` only from the IMMEDIATE upper call (`call == sp_call-1`). When that call was flat/sold/absent from sub_positions at that tick, `_upper_entry` fell back to the sub's stored `ceiling` (a stale, higher band-top) — so `_below_upper` passed even though the price was above a shallower held sub → inversion despite the earlier `_eff_entry` fix.
+- FIX (`_bot_tick` re-buy block): added `_below_all_uppers` — the re-buy price must be strictly below the CURRENT entry (`_eff_entry`) of EVERY held sub with a smaller call number, not just the immediate neighbour. Added to the re-buy condition alongside `_below_upper`/`_above_lower`/`_below_base`/`_dropped_enough`. Inversion is now impossible regardless of whether the immediate neighbour is present; if the condition can't be met the sub simply waits (safe).
+- NOTE: existing inverted subs don't auto-repair (sell at own TP or manual SELL NOW). Requires prod deploy to take effect.
+- STATUS: compiles + restarts clean, health 200.
+
+
 ## 2026-12-16 — FIX+PERF: dead SBM action buttons wired + faster trade actions (smoothness pass)
 - Report (user): manual SELL on the trade card doesn't take action, spinner just spins; wants instant action end-to-end.
 - CRITICAL BUG FOUND: in Trades.jsx SBM LevelCard, the SELL NOW / CYCLE / ONE SHOT buttons all had empty `onClick={() => {}}` — they did NOTHING. That is why manual sell never acted.
