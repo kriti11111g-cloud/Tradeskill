@@ -4309,14 +4309,12 @@ async def _bot_tick(bot: dict):
         changed = False
         acted = False
         def _eff_entry(_o):
-            # The call's CURRENT holding price if it holds right now, else its original
-            # band-top entry. Used for neighbour-inversion checks: a sub must stay below
-            # where the call ABOVE is holding RIGHT NOW (not its stale original entry0) —
-            # otherwise, after the upper call recycles DOWN, the lower call could re-buy
-            # above it and invert the ladder (the C5-above-C4 bug).
-            if _o.get("state") == "holding" and float(_o.get("qty", 0) or 0) > 0:
-                return float(_o.get("buy_price") or _o.get("entry0") or 0)
-            return float(_o.get("entry0") or _o.get("buy_price") or 0)
+            # Most recent ACTUAL entry: buy_price (kept even when the sub is flat) first,
+            # entry0 only as fallback. Using buy_price — not the possibly stale-HIGH
+            # original entry0 — keeps a recycled-down call's reference tight so a deeper
+            # call can never slip in ABOVE where this call really sits, even while the
+            # upper call is briefly flat between recycles.
+            return float(_o.get("buy_price") or _o.get("entry0") or 0)
         for sp in sub_positions:
             sp_call = int(sp.get("call", 0) or 0)
             sp_pct = float(sp.get("tp_pct") or (_sub_tps[sp_call - 1] if 0 < sp_call <= len(_sub_tps) else tp_ratio))
@@ -4480,17 +4478,16 @@ async def _bot_tick(bot: dict):
                 _dropped_enough = (_rebuy_level <= 0) or (r_low <= _rebuy_level)
                 # Never re-buy at/above the upper call's entry (or the base) either.
                 _below_upper = (_upper_entry <= 0) or (price < _upper_entry)
-                # ROBUST inversion guard (independent of whether the IMMEDIATE neighbour
-                # sp_call-1 is currently held/present): the re-buy price must be strictly
-                # BELOW the current entry of EVERY held sub shallower than this one. This
-                # closes the gap where the immediate upper call was flat/sold/missing and
-                # `_upper_entry` fell back to a stale `ceiling`, letting this sub recycle
-                # too high and invert the ladder even after booking profit.
-                _uppers_held = [_eff_entry(_o) for _o in sub_positions
-                                if int(_o.get("call", 0) or 0) < sp_call
-                                and str(_o.get("state", "")) == "holding"
-                                and float(_o.get("qty", 0) or 0) > 0 and _eff_entry(_o) > 0]
-                _below_all_uppers = (not _uppers_held) or (price < min(_uppers_held))
+                # ROBUST inversion guard: the re-buy price must be strictly BELOW the
+                # entry of EVERY sub with a smaller call number — HELD OR FLAT. The upper
+                # call's entry is NEVER "lost": even if an upper call is briefly flat
+                # between recycles, its last entry still caps this call, so a deeper call
+                # can never buy above a shallower one no matter how many times either
+                # profits. (Previously only HELD uppers were checked — a flat upper
+                # slipped through and let the ladder invert.)
+                _uppers_all = [_eff_entry(_o) for _o in sub_positions
+                               if int(_o.get("call", 0) or 0) < sp_call and _eff_entry(_o) > 0]
+                _below_all_uppers = (not _uppers_all) or (price < min(_uppers_all))
                 if (r_low > 0 and price >= rebound and _below_upper and _below_all_uppers
                         and _above_lower and _below_base and _dropped_enough):
                     # Re-buy uses the CURRENT config amount (first_buy × this call's
@@ -5568,7 +5565,7 @@ async def root():
 
 # Build marker — bump on each significant backend change so production deploy can be
 # verified objectively: curl https://tradeskill.in/api/version and compare to preview.
-APP_BUILD = "2026-12-17-inversion-belowAllUppers-v3"
+APP_BUILD = "2026-12-18-inversion-allUppers-flat-v4"
 
 @api.get("/version")
 async def version():

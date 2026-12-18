@@ -1,3 +1,11 @@
+## 2026-12-18 — FIX: inversion STILL on prod v3 — flat upper call slipped the guard (v4)
+- Report (user, prod v3 live): ZEC C15 $679.60 ABOVE C14 $672.90 (C15 recycled 1x). Rule restated: a lower call must ALWAYS reference the upper call's entry, even if the upper is flat and no matter how many times either profits.
+- ROOT CAUSE: `_below_all_uppers` only counted uppers with `state=="holding"`. Between recycles an upper call (C14) is briefly FLAT; it was then EXCLUDED, so a deeper call (C15) could re-buy above it. Also `_eff_entry` for a flat sub returned `entry0` (possibly stale-HIGH original) instead of its last actual entry.
+- FIX: (1) `_eff_entry` now returns `buy_price or entry0` (most recent actual entry; buy_price is retained when a sub goes flat) — tight reference even for recycled-down calls. (2) `_below_all_uppers` now checks EVERY sub with a smaller call number, HELD OR FLAT (removed the holding filter). The upper call's entry is never lost. Sim confirmed: C15 @679.60 now BLOCKED (floor = C14's 672.90 even while C14 flat); @660 allowed.
+- APP_BUILD bumped to `2026-12-18-inversion-allUppers-flat-v4`.
+- STATUS: compiles + restarts clean, preview /api/version = v4. Needs prod deploy; verify with curl .../api/version == ...v4.
+
+
 ## 2026-12-17 — DIAGNOSIS: production (tradeskill.in) is NOT running the latest code + added /api/version marker
 - Recurring report: inversions (e.g. SOL C6 $57.0970 above C5 $57.0560 at ~0.07% drop) keep appearing on prod despite repeated inversion fixes.
 - EVIDENCE (curled prod directly): `/api/bots/.../retick` → 401 (exists, so an OLD deploy happened), but `/api/market/stats/SOLUSDT` → 0.69s (the cache fix makes it ~0.1s, so NOT deployed) and `/api/version` → 404. Conclusion: prod is running code from BEFORE the latest fixes — the `_eff_entry` + `_below_all_uppers` inversion guards are NOT live, which fully explains the persisting inversions.
